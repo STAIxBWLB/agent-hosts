@@ -5,7 +5,7 @@
 Install an exact version after it is published.
 
 ```sh
-bun add --exact @staix/agent-hosts@0.1.0
+bun add --exact @staix/agent-hosts@0.2.0
 ```
 
 ## Supported hosts
@@ -24,7 +24,7 @@ bun add --exact @staix/agent-hosts@0.1.0
 
 `HOSTS` records the file scopes, environment overrides, format, entry fields, and verified versions. `HostDefinition.entry` lists the minimum fields read by the host. Extra fields, including `env`, pass through. `CLAUDE_CONFIG_DIR` moves the Claude file into that directory as `.claude.json`. `QWEN_HOME` expands `~` against the injected home. A set but empty `JCODE_HOME` is refused. OpenCode and Gemini honor absolute `XDG_CONFIG_HOME` and `GEMINI_CLI_HOME` respectively, with an empty value treated as unset. Version evidence is available in [PR #5](https://github.com/STAIxBWLB/agent-hosts/pull/5), the [six-host verification receipt](docs/verification/2026-11-28-host-versions.md), and the [Antigravity 1.5.18 receipt](docs/verification/2026-11-27-agy-1.5.18.md).
 
-The unreleased next minor adds Antigravity support for the direct workspace file. The install command above pins 0.1.0. On the verified version, `agy mcp list` listed the user-scope control and omitted both project files. Pass `scopes: ["project"]` and `workspaceRoot` to resolve the project file.
+Version 0.2.0 adds Antigravity support for the direct workspace file. On the verified version, `agy mcp list` listed the user-scope control and omitted both project files. Pass `scopes: ["project"]` and `workspaceRoot` to resolve the project file.
 
 ## API
 
@@ -90,16 +90,23 @@ The JSON codec accepts strict JSON and keeps unrelated bytes. The TOML codecs us
 
 ## Consumer migration
 
-For 0.1.0 migrations, use one PR per consumer and pin `@staix/agent-hosts` to the exact release. Keep the existing entry name and pass the consumer's existing setup directory as `receiptDir` so undo can find earlier receipts. Replay the [copy fixtures](fixtures/copies/) and [legacy receipts](fixtures/receipts/), and list behavior changes in the consumer PR. [Fixture divergences](fixtures/DIVERGENCES.md)
+For each migration, use one PR per consumer and pin `@staix/agent-hosts` to the exact release. Keep the existing entry name and pass the consumer's existing setup directory as `receiptDir` so undo can find earlier receipts. Replay the [copy fixtures](fixtures/copies/) and [legacy receipts](fixtures/receipts/), and list behavior changes in the consumer PR. [Fixture divergences](fixtures/DIVERGENCES.md)
 
 | Consumer | Migration |
 | --- | --- |
-| vault-mem | Pass entry name `vmem` and `<vault-mem home>/setup`. Remove the migrated host table and writers in the same PR. Keep the CLI output, console manifest, and Antigravity writer local. After a successful undo returning `legacy: true`, the consumer deletes the retained receipt. |
-| agent-research | Pass `ares` and `<family home>/research/setup`. Remove the migrated host table and writers in the same PR. Keep the CLI output, console manifest, and Antigravity writer local. After a successful undo returning `legacy: true`, the consumer deletes the retained receipt. |
-| agent-mem | Land the `@staix/agent-mem/platform` re-export of `realPath` first. Move MCP paths, lexical codecs, and entry handling to this package. Pass `amem` and `<memory home>/setup`. Keep hooks, the Pi extension, drift reports, writer roots, and the Antigravity writer local. Retain the prior journal when undo returns `legacy: true` because it also owns hook history. |
+| vault-mem | Pass entry name `vmem` and `<vault-mem home>/setup`. Remove the migrated host table and writers in the same PR. Keep the CLI output and console manifest local. Move the Antigravity writer to this package in 0.2.0 using the workspace root guidance below. After a successful undo returning `legacy: true`, the consumer deletes the retained receipt. |
+| agent-research | Pass `ares` and `<family home>/research/setup`. Remove the migrated host table and writers in the same PR. Keep the CLI output and console manifest local. Move the Antigravity writer to this package in 0.2.0 using the workspace root guidance below. After a successful undo returning `legacy: true`, the consumer deletes the retained receipt. |
+| agent-mem | Migration deferred. Agent-mem keeps its own resolver, codecs, and `realPath`. Revisit when this package can be pinned under its writer attestation. [agent-mem #648](https://github.com/STAIxBWLB/agent-mem/issues/648) |
 | agent-hub | Optionally adopt the path and format table after the other migrations if it removes duplicate code. Keep its project-scoped writers and adapter policy local. |
 
 Vault-mem and agent-research gain Qwen tilde expansion and refuse an explicitly empty Jcode override. Both can disable managed-profile redirects to preserve their literal-path behavior. The package validates host overrides. When apply returns `legacy: true` and `supersedes`, the package receipt now owns the original baseline. Retire the superseded receipt after success. Agent-mem preserves any hook records it still needs before retiring a journal.
+
+With 0.2.0, vault-mem and agent-research can drop their local Antigravity project writers. Select `hosts: ["agy"]` and `scopes: ["project"]` and supply the same `workspaceRoot` the previous writer used.
+
+- When agent-mem revisits migration, pass the Git top-level directory normalized with `realPath`. Its legacy journal filename uses a digest of that root.
+- Vault-mem and agent-research pass the same working directory their previous release used as the root. Their legacy receipt filenames hash the literal configuration file path.
+
+A different root targets a different file. With respect to the original receipt, apply returns no `supersedes` and undo returns `no-receipt`.
 
 Treat export and entry result shapes, host metadata, and the version 1 receipt layout and location as the shared 0.1.0 protocol. Branch on refusal codes. Human-readable reasons may change in a patch. A new host or scope widens a closed union and requires a minor release with a changelog note. Newly verified versions and optional fields can be added in a patch. Later 0.x releases continue to read earlier 0.x receipts.
 
