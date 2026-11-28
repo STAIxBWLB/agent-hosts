@@ -88,6 +88,29 @@ The JSON codec accepts strict JSON and keeps unrelated bytes. The TOML codecs us
 | `RefusalCode`, `UndoNoopCode` | Machine-readable identifiers from `REFUSAL_CODES` and `UNDO_NOOP_CODES`. |
 | `ConfigImage`, `JsonMcpCodecOptions` | Base64 `bytes` or `null` for an absent file, plus numeric `mode`, and the JSON codec's key and entry options. |
 
+## Skill roots and links
+
+`SKILL_HOSTS` lists verified user installation roots for Claude, Codex, Pi, Qwen, OpenCode, and Gemini. Each definition lists its verified host versions. `resolveSkillRoots({ home, env, hosts?, scopes?, workspaceRoot?, redirectManagedProfiles? })` returns roots, redirects and refusals. Use the injected home and environment. The resolver applies the same override validation and optional managed-profile redirects as MCP. For OpenCode, it selects `OPENCODE_CONFIG_DIR/skills` ahead of `XDG_CONFIG_HOME/opencode/skills`. Project scope has no supported skill roots in this release. See the [versioned skill root verification](docs/verification/2026-11-29-skill-roots.md).
+
+```ts
+import { applySkillEntry, planSkillEntry, resolveSkillRoots, undoSkillEntry } from "@staix/agent-hosts";
+
+const { roots } = resolveSkillRoots({ home, env, hosts: ["codex"] });
+const root = roots.codex?.[0];
+if (!root) throw new Error("No Codex skill root resolved");
+
+const target = { host: "codex" as const, root, name: "example", receiptDir };
+const preview = planSkillEntry({ ...target, sourcePath });
+if (preview.change === "refused") throw new Error(preview.reason);
+applySkillEntry(preview);
+// Later, with the same target and receipt directory:
+undoSkillEntry(target);
+```
+
+Pass absolute physical paths for `receiptDir` and `sourcePath`. The source is an existing directory whose contents the caller manages. Preview writes nothing. Apply installs a relative symlink and records versioned ownership in the receipt directory. `classifySkillTarget({ targetPath, host?, receiptDir? })` recognizes an owned link when its recorded identity matches. Existing foreign links, unmanaged files or directories, sibling-tool ownership markers and the reserved `.system` name are refused.
+
+Use the same `receiptDir` for each operation on a host and skill name. A changed profile root requires `retarget: true` in a new preview. Apply then publishes at the new root and removes the unchanged old link. Undo removes only the unchanged recorded link. If the link has already been deleted, undo retires the receipt and reports `entry-already-absent`. Keep receipts to recover interrupted publications.
+
 ## Consumer migration
 
 For each migration, use one PR per consumer and pin `@staix/agent-hosts` to the exact release. Keep the existing entry name and pass the consumer's existing setup directory as `receiptDir` so undo can find earlier receipts. Replay the [copy fixtures](fixtures/copies/) and [legacy receipts](fixtures/receipts/), and list behavior changes in the consumer PR. [Fixture divergences](fixtures/DIVERGENCES.md)

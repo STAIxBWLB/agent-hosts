@@ -19,6 +19,12 @@ export const REFUSAL_CODES = [
   "managed-entry-changed",
   "pending-operation",
   "io-error",
+  "invalid-skill-override",
+  "foreign-skill-link",
+  "skill-tool-marker",
+  "system-reserved-skill",
+  "unmanaged-skill-target",
+  "profile-root-changed",
 ] as const;
 
 export type RefusalCode = typeof REFUSAL_CODES[number];

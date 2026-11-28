@@ -119,3 +119,50 @@ export const HOSTS = {
 } as const satisfies Record<string, HostDefinition>;
 
 export type HostId = keyof typeof HOSTS;
+
+export interface HostSkillDefinition {
+  readonly path: string;
+  readonly override: HomeOverride;
+  readonly preferredOverride?: HomeOverride;
+  readonly managedProfile?: "claude" | "codex";
+  readonly verified: readonly [string, ...string[]];
+}
+
+/** Verified user installation roots. Hosts may discover skills from additional locations. */
+export const SKILL_HOSTS = {
+  claude: {
+    path: "skills",
+    override: { key: "CLAUDE_CONFIG_DIR", rule: "trim-presence", directory: ".claude" },
+    managedProfile: "claude",
+    verified: ["2.1.332"],
+  },
+  codex: {
+    path: "skills",
+    override: HOSTS.codex.files[0].override,
+    managedProfile: "codex",
+    verified: ["0.172.0"],
+  },
+  pi: {
+    path: "skills",
+    override: HOSTS.pi.files[0].override,
+    verified: ["1.6.1"],
+  },
+  qwen: {
+    path: "skills",
+    override: HOSTS.qwen.files[0].override,
+    verified: ["0.26.9"],
+  },
+  opencode: {
+    path: "opencode/skills",
+    override: HOSTS.opencode.files[0].override,
+    preferredOverride: { key: "OPENCODE_CONFIG_DIR", rule: "absolute-only", directory: "" },
+    verified: ["1.19.5"],
+  },
+  gemini: {
+    path: ".gemini/skills",
+    override: HOSTS.gemini.files[0].override,
+    verified: ["0.67.0"],
+  },
+} as const satisfies Partial<Record<HostId, HostSkillDefinition>>;
+
+export type SkillHostId = keyof typeof SKILL_HOSTS;

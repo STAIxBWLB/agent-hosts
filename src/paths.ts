@@ -1,5 +1,5 @@
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { HOSTS, type HostDefinition, type HostId, type HostScope, type HomeOverride } from "./hosts.ts";
+import { HOSTS, SKILL_HOSTS, type HostSkillDefinition, type SkillHostId, type HostDefinition, type HostId, type HostScope, type HomeOverride } from "./hosts.ts";
 import { realPath } from "./platform.ts";
 import type { RefusalCode } from "./refusal.ts";
 
@@ -141,4 +141,57 @@ export function resolveHostPaths(options: ResolveHostPathsOptions): HostPaths {
     roots[target] = { current: currentRoots, legacy: legacyRoots };
   }
   return { home, paths, legacyPaths, redirects, refusals, roots };
+}
+
+export interface ResolveSkillRootsOptions extends Omit<ResolveHostPathsOptions, "hosts"> {
+  hosts?: readonly HostId[];
+}
+
+export interface SkillRoots {
+  roots: Partial<Record<SkillHostId, string[]>>;
+  redirects: HostRedirect[];
+  refusals: HostRefusal[];
+}
+
+/** Select one verified installation root per host without writing to disk. */
+export function resolveSkillRoots(options: ResolveSkillRootsOptions): SkillRoots {
+  const { env, scopes = ["user"], redirectManagedProfiles = true } = options;
+  const home = canonical(options.home);
+  const result: SkillRoots = { roots: {}, redirects: [], refusals: [] };
+  for (const id of new Set(options.hosts ?? (Object.keys(SKILL_HOSTS) as SkillHostId[]))) {
+    if (!Object.hasOwn(SKILL_HOSTS, id)) continue;
+    const host = id as SkillHostId;
+    const definition: HostSkillDefinition = SKILL_HOSTS[host];
+    if (!scopes.includes("user")) {
+      result.roots[host] = [];
+      continue;
+    }
+    const preferred = definition.preferredOverride;
+    const override = preferred && env[preferred.key] ? preferred : definition.override;
+    if (env[override.key]?.includes(String.fromCharCode(0))) {
+      result.refusals.push({
+        host, variable: override.key, code: "invalid-skill-override",
+        reason: `${override.key} contains a NUL character; supply an absolute directory or unset the override`,
+      });
+      continue;
+    }
+    const root = configRoot(override, env, home);
+    if (typeof root !== "string") {
+      result.refusals.push({ host, ...root });
+      continue;
+    }
+    const from = join(root, override === preferred ? "skills" : definition.path);
+    const personal = join(home, definition.override.directory, definition.path);
+    const orcaRoot = env.ORCA_USER_DATA_PATH?.trim() || join(home, "Library", "Application Support", "orca");
+    if (redirectManagedProfiles && definition.managedProfile && from !== personal
+      && orcaHome(root, definition.managedProfile, orcaRoot)) {
+      result.roots[host] = [personal];
+      result.redirects.push({
+        target: host, from, to: personal, reason: "The managed profile uses the personal skill root",
+      });
+      continue;
+    }
+    result.roots[host] = [from];
+  }
+  return result;
 }

@@ -5,3 +5,6 @@ export { HOSTS, type HostConfig, type HostDefinition, type HostFormat, type Host
 export { resolveHostPaths, type HostPaths, type HostRedirect, type HostRefusal, type ResolveHostPathsOptions } from "./paths.ts";
 export { applyEntry, planEntry, readEntryReceipt, undoEntry, UNDO_NOOP_CODES, type ApplyEntryOptions, type EntryPlan, type EntryReceipt, type EntryResult, type EntryTarget, type PlanEntryOptions, type UndoNoopCode } from "./entry.ts";
 export { EntryRefusal, REFUSAL_CODES, type RefusalCode } from "./refusal.ts";
+export { SKILL_HOSTS, type HostSkillDefinition, type SkillHostId } from "./hosts.ts";
+export { resolveSkillRoots, type ResolveSkillRootsOptions, type SkillRoots } from "./paths.ts";
+export { applySkillEntry, classifySkillTarget, planSkillEntry, undoSkillEntry, type PlanSkillEntryOptions, type SkillEntryPlan, type SkillEntryResult, type SkillEntryTarget, type SkillTargetClassification } from "./skills.ts";

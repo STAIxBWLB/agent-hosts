@@ -43,13 +43,18 @@ function checkPath(file: string, directory = false): Stats | undefined {
   return stat;
 }
 
+/** Inspect a directory chain without following a link at any point. */
+export function checkPhysicalDirectory(directory: string): Stats | undefined {
+  return checkPath(directory, true);
+}
+
 function assertPhysical(file: string, existing: string): void {
   if (realPath(existing) !== existing) {
     throw new EntryRefusal("unsafe-path", `${file}: redirected path; use the exact physical path spelling`, { file: file });
   }
 }
 
-function ensureDirectory(directory: string): void {
+export function ensureDirectory(directory: string): void {
   checkPath(directory, true);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   checkPath(directory, true);
