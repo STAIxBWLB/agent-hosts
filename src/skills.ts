@@ -210,17 +210,22 @@ function sourceLink(options: PlanSkillEntryOptions, targetPath: string): string 
 function plan(options: PlanSkillEntryOptions): SkillPreview {
   const { targetPath } = targetFor(options);
   const { receipt, image } = readSkillReceipt(options);
-  if (receipt?.pending) {
-    fail("pending-operation", targetPath, "an interrupted apply needs recovery; undo or retry the matching plan");
-  }
-  const prior = receipt?.installed;
+  const link = sourceLink(options, targetPath);
+  const prior = receipt?.pending ? receipt.pending.previous ?? undefined : receipt?.installed;
   const moved = !!prior && prior.targetPath !== targetPath;
+  if (receipt?.pending && (receipt.installed.targetPath !== targetPath || receipt.installed.link !== link)) {
+    fail("pending-operation", targetPath,
+      `preview and apply the interrupted publication for ${receipt.installed.targetPath} from ${resolve(dirname(receipt.installed.targetPath), receipt.installed.link)} first`);
+  }
   if (moved && !options.retarget) {
     fail("profile-root-changed", targetPath, `recorded skill root is ${dirname(prior.targetPath)}; pass retarget: true to move it`);
   }
-  const link = sourceLink(options, targetPath);
+  if (receipt?.pending) {
+    const change = moved ? "retarget" : prior ? "replace" : "add";
+    return { change, targetPath, options: { ...options }, intent: pendingIntent(image) };
+  }
   const present = checkAvailable(targetPath, moved ? undefined : prior);
-  const oldPresent = moved && checkAvailable(prior.targetPath, prior);
+  const oldPresent = moved && atRecordedRoot(prior, () => checkAvailable(prior.targetPath, prior));
   const change = moved ? "retarget" : !present ? "add" : prior?.link === link ? "unchanged" : "replace";
   const intent = createHash("sha256").update(JSON.stringify([targetPath, link, image.bytes, image.mode, present, oldPresent])).digest("hex");
   return { change, targetPath, options: { ...options }, intent };
@@ -241,26 +246,46 @@ function removeOwned(link: LinkIdentity): boolean {
   return true;
 }
 
+function atRecordedRoot<T>(link: LinkIdentity, action: () => T): T {
+  try {
+    return action();
+  } catch (error) {
+    if (!(error instanceof EntryRefusal) || error.code !== "unsafe-path") throw error;
+    fail("unsafe-path", link.targetPath,
+      `recorded skill root is redirected or unsafe; restore ${dirname(link.targetPath)} as a physical directory for undo, or move the receipt aside to stop tracking this link without following it`);
+  }
+}
+
+function pendingIntent(image: ConfigImage): string {
+  return createHash("sha256").update(JSON.stringify(["pending", image.bytes, image.mode])).digest("hex");
+}
+
+function rollback(path: string, image: ConfigImage, temporary: LinkIdentity, restoration: ConfigImage): void {
+  try {
+    const current = inspect(temporary.targetPath).identity;
+    if (sameLink(current, temporary)) unlinkSync(temporary.targetPath);
+  } finally {
+    // A redirected directory may make the staged link unreachable. Never follow it.
+    publishImage(path, receiptLimit, image, restoration);
+  }
+}
+
 /** Finish a publication that reached rename, or roll back one that did not. */
 function recover(options: SkillEntryTarget): void {
   const { path, image, receipt } = readSkillReceipt(options);
   if (!receipt?.pending) return;
   const { installed, pending: { previous, temporary } } = receipt;
-  const current = inspect(installed.targetPath).identity;
+  const current = atRecordedRoot(installed, () => inspect(installed.targetPath).identity);
   if (sameLink(current, installed)) {
-    if (previous && previous.targetPath !== installed.targetPath) removeOwned(previous);
+    if (previous && previous.targetPath !== installed.targetPath) {
+      atRecordedRoot(previous, () => removeOwned(previous));
+    }
     const { pending: _pending, ...committed } = receipt;
     publishImage(path, receiptLimit, image, receiptImage(committed));
     return;
   }
-  if (previous && previous.targetPath === installed.targetPath) {
-    checkAvailable(installed.targetPath, previous);
-  } else {
-    checkAvailable(installed.targetPath);
-  }
-  removeOwned(temporary);
   const restoration = previous ? receiptImage({ version: 1, host: receipt.host, name: receipt.name, installed: previous }) : absentImage;
-  publishImage(path, receiptLimit, image, restoration);
+  rollback(path, image, temporary, restoration);
 }
 
 export function applySkillEntry(preview: SkillEntryPlan): SkillEntryResult {
@@ -269,18 +294,18 @@ export function applySkillEntry(preview: SkillEntryPlan): SkillEntryResult {
   const { targetPath, receiptPath } = targetFor(options);
   try {
     return withConfigLock(receiptPath, () => {
-      const staged = readSkillReceipt(options).receipt;
-      if (staged?.pending && (staged.installed.targetPath !== targetPath
-        || staged.installed.link !== sourceLink(options, targetPath))) {
-        fail("pending-operation", targetPath, "another publication is unfinished; undo it before retrying");
+      if (targetPath !== preview.targetPath) {
+        fail("changed-since-preview", targetPath, "skill target changed; preview it again before applying");
       }
+      const staged = readSkillReceipt(options);
+      const freshPendingPreview = staged.receipt?.pending !== undefined && preview.intent === pendingIntent(staged.image);
+      if (staged.receipt?.pending) plan(options);
       recover(options);
       const current = plan(options);
-      // Recovery may have completed this exact publication.
-      if (current.change !== "unchanged" || !staged?.pending) {
-        if (current.intent !== preview.intent || current.change !== preview.change || targetPath !== preview.targetPath) {
-          fail("changed-since-preview", targetPath, "skill state changed; preview it again before applying");
-        }
+      const resumed = staged.receipt?.pending && current.change === "unchanged";
+      if (!freshPendingPreview && !resumed
+        && (current.intent !== preview.intent || current.change !== preview.change)) {
+        fail("changed-since-preview", targetPath, "skill state changed; preview it again before applying");
       }
       const result = { change: current.change, targetPath, receipt: receiptPath };
       if (current.change === "unchanged") return result;
@@ -297,9 +322,11 @@ export function applySkillEntry(preview: SkillEntryPlan): SkillEntryResult {
         version: 1, host: options.host, name: options.name, installed,
         pending: { temporary, previous: receipt?.installed ?? null },
       };
+      const stagedImage = receiptImage(pending);
       let journaled = false;
+      let renamed = false;
       try {
-        publishImage(receiptPath, receiptLimit, image, receiptImage(pending));
+        publishImage(receiptPath, receiptLimit, image, stagedImage);
         journaled = true;
         const refreshed = checkPhysicalDirectory(parentPath);
         if (!refreshed || parent.dev !== refreshed.dev || parent.ino !== refreshed.ino
@@ -313,8 +340,18 @@ export function applySkillEntry(preview: SkillEntryPlan): SkillEntryResult {
           fail("changed-since-preview", targetPath, "destination changed after staging; inspect it before retrying");
         }
         renameSync(temporaryPath, targetPath);
+        renamed = true;
         recover(options);
         return result;
+      } catch (error) {
+        if (journaled && !renamed) {
+          try {
+            rollback(receiptPath, stagedImage, temporary, image);
+          } catch (rollbackError) {
+            throw new AggregateError([error, rollbackError], "Skill staging failed and cleanup needs inspection");
+          }
+        }
+        throw error;
       } finally {
         if (!journaled && sameLink(inspect(temporaryPath).identity, temporary)) unlinkSync(temporaryPath);
       }
@@ -340,7 +377,7 @@ export function undoSkillEntry(options: SkillEntryTarget): SkillEntryResult {
       if (installed.targetPath !== targetPath) {
         fail("profile-root-changed", targetPath, `use the recorded root ${dirname(installed.targetPath)} to undo this skill`);
       }
-      const removed = removeOwned(installed);
+      const removed = atRecordedRoot(installed, () => removeOwned(installed));
       publishImage(receiptPath, receiptLimit, image, absentImage);
       return removed
         ? { change: "removed", targetPath, receipt: receiptPath }

@@ -150,7 +150,7 @@ export const SKILL_HOSTS = {
   qwen: {
     path: "skills",
     override: HOSTS.qwen.files[0].override,
-    verified: ["0.26.9"],
+    verified: ["0.26.9", "0.27.1"],
   },
   opencode: {
     path: "opencode/skills",

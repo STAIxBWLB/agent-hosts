@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
@@ -168,12 +169,15 @@ test("recovers an interrupted staged symlink without deleting a foreign entry", 
   renameSync(targetPath, temporaryPath);
   value.pending = { previous: null, temporary: { ...value.installed, targetPath: temporaryPath } };
   writeFileSync(receipt, JSON.stringify(value));
-  expect(planSkillEntry(options)).toMatchObject({ code: "pending-operation" });
+  expect(planSkillEntry(options)).toMatchObject({ change: "add" });
   writeFileSync(targetPath, "foreign");
-  expect(() => undoSkillEntry(options)).toThrow("entry already exists");
+  expect(() => applySkillEntry(planSkillEntry(options))).toThrow("entry already exists");
   expect(readFileSync(targetPath, "utf8")).toBe("foreign");
+  expect(existsSync(receipt)).toBe(false);
+  expect(lstatSync(targetPath).isFile()).toBe(true);
+  expect(readdirSync(options.root)).toEqual([options.name]);
   unlinkSync(targetPath);
-  expect(applySkillEntry(preview).change).toBe("add");
+  expect(applySkillEntry(planSkillEntry(options)).change).toBe("add");
   expect(readdirSync(options.root)).toEqual([options.name]);
   expect(undoSkillEntry(options).change).toBe("removed");
 });
@@ -182,7 +186,6 @@ test("finishes a retarget whose rename happened before the previous link was rem
   const original = applySkillEntry(planSkillEntry(options));
   const originalReceipt = JSON.parse(readFileSync(original.receipt, "utf8"));
   const moved = { ...options, root: join(scratch, "moved"), retarget: true };
-  const preview = planSkillEntry(moved);
   // Stage a second publication using a separate receipt, so the old link remains in place.
   const newEntry = applySkillEntry(planSkillEntry({ ...moved, receiptDir: join(scratch, "separate") }));
   const newReceipt = JSON.parse(readFileSync(newEntry.receipt, "utf8"));
@@ -194,7 +197,91 @@ test("finishes a retarget whose rename happened before the previous link was rem
     },
   };
   writeFileSync(original.receipt, JSON.stringify(newReceipt));
-  expect(applySkillEntry(preview).change).toBe("unchanged");
+  expect(applySkillEntry(planSkillEntry(moved)).change).toBe("unchanged");
   expect(readdirSync(options.root)).toEqual([]);
   expect(undoSkillEntry(moved).change).toBe("removed");
+});
+
+test("a fresh preview resumes an interrupted replacement without uninstalling the prior link", () => {
+  const original = applySkillEntry(planSkillEntry(options));
+  const originalReceipt = JSON.parse(readFileSync(original.receipt, "utf8"));
+  const replacement = { ...options, sourcePath: join(scratch, "replacement") };
+  mkdirSync(replacement.sourcePath);
+  const secondRoot = join(scratch, "second");
+  const staged = applySkillEntry(planSkillEntry({ ...replacement, root: secondRoot, receiptDir: join(scratch, "second-receipts") }));
+  const stagedReceipt = JSON.parse(readFileSync(staged.receipt, "utf8"));
+  const temporaryPath = join(options.root, ".agent-hosts-skill-00000000-0000-0000-0000-000000000000.tmp");
+  renameSync(staged.targetPath, temporaryPath);
+  stagedReceipt.installed.targetPath = original.targetPath;
+  stagedReceipt.pending = {
+    previous: originalReceipt.installed,
+    temporary: { ...stagedReceipt.installed, targetPath: temporaryPath },
+  };
+  writeFileSync(original.receipt, JSON.stringify(stagedReceipt));
+
+  const unrelated = planSkillEntry(options);
+  expect(unrelated).toMatchObject({ change: "refused", code: "pending-operation" });
+  const fresh = planSkillEntry(replacement);
+  expect(fresh.change).toBe("replace");
+  expect(readlinkSync(original.targetPath)).toBe(relative(options.root, options.sourcePath));
+  expect(applySkillEntry(fresh).change).toBe("replace");
+  expect(readlinkSync(original.targetPath)).toBe(relative(options.root, replacement.sourcePath));
+  expect(readdirSync(options.root)).toEqual([options.name]);
+  expect(undoSkillEntry(replacement).change).toBe("removed");
+});
+
+test("retarget and undo provide recovery instructions for a redirected recorded root", () => {
+  const { receipt } = applySkillEntry(planSkillEntry(options));
+  const physical = join(scratch, "physical");
+  renameSync(options.root, physical);
+  symlinkSync(physical, options.root);
+  const moved = { ...options, root: join(scratch, "other"), retarget: true };
+  expect(planSkillEntry(moved)).toMatchObject({
+    code: "unsafe-path", reason: expect.stringContaining("move the receipt aside"),
+  });
+  expect(() => undoSkillEntry(options)).toThrow("as a physical directory for undo");
+  expect(existsSync(receipt)).toBe(true);
+  expect(lstatSync(join(physical, options.name)).isSymbolicLink()).toBe(true);
+});
+
+test("a publish failure after journaling restores the prior receipt and removes the staged link", () => {
+  const original = applySkillEntry(planSkillEntry(options));
+  const before = readFileSync(original.receipt);
+  const replacement = { ...options, sourcePath: join(scratch, "replacement") };
+  mkdirSync(replacement.sourcePath);
+  const preview = planSkillEntry(replacement);
+  const rename = fs.renameSync;
+  const fault = spyOn(fs, "renameSync").mockImplementation((from, to) => {
+    if (to === original.targetPath) throw new Error("simulated publish failure");
+    rename(from, to);
+  });
+  try {
+    expect(() => applySkillEntry(preview)).toThrow("simulated publish failure");
+  } finally {
+    fault.mockRestore();
+  }
+  expect(readFileSync(original.receipt)).toEqual(before);
+  expect(readlinkSync(original.targetPath)).toBe(relative(options.root, options.sourcePath));
+  expect(readdirSync(options.root)).toEqual([options.name]);
+  expect(applySkillEntry(planSkillEntry(replacement)).change).toBe("replace");
+});
+
+test("a destination that appears after receipt publication survives staging rollback", () => {
+  const preview = planSkillEntry(options);
+  if (preview.change === "refused") throw new Error(preview.reason);
+  const rename = fs.renameSync;
+  const fault = spyOn(fs, "renameSync").mockImplementation((from, to) => {
+    rename(from, to);
+    if (typeof to === "string" && dirname(to) === options.receiptDir && to.endsWith(".json")) {
+      writeFileSync(preview.targetPath, "foreign");
+    }
+  });
+  try {
+    expect(() => applySkillEntry(preview)).toThrow("entry already exists");
+  } finally {
+    fault.mockRestore();
+  }
+  expect(readFileSync(preview.targetPath, "utf8")).toBe("foreign");
+  expect(readdirSync(options.root)).toEqual([options.name]);
+  expect(readdirSync(options.receiptDir)).toEqual([]);
 });

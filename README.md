@@ -107,9 +107,9 @@ applySkillEntry(preview);
 undoSkillEntry(target);
 ```
 
-Pass absolute physical paths for `receiptDir` and `sourcePath`. The source is an existing directory whose contents the caller manages. Preview writes nothing. Apply installs a relative symlink and records versioned ownership in the receipt directory. `classifySkillTarget({ targetPath, host?, receiptDir? })` recognizes an owned link when its recorded identity matches. Existing foreign links, unmanaged files or directories, sibling-tool ownership markers and the reserved `.system` name are refused.
+Pass absolute physical paths for `root`, `receiptDir` and `sourcePath`. The source is an existing directory whose contents the caller manages. Preview writes nothing. Apply installs a relative symlink and records versioned ownership in the receipt directory. `classifySkillTarget({ targetPath, host?, receiptDir? })` recognizes an owned link when its recorded identity matches. Existing foreign links, unmanaged files or directories, sibling-tool ownership markers and the reserved `.system` name are refused.
 
-Use the same `receiptDir` for each operation on a host and skill name. A changed profile root requires `retarget: true` in a new preview. Apply then publishes at the new root and removes the unchanged old link. Undo removes only the unchanged recorded link. If the link has already been deleted, undo retires the receipt and reports `entry-already-absent`. Keep receipts to recover interrupted publications.
+Use the same `receiptDir` for each operation on a host and skill name. A changed profile root requires `retarget: true` in a new preview. Apply then publishes at the new root and removes the unchanged old link. Undo removes only the unchanged recorded link. If the link has already been deleted, undo retires the receipt and reports `entry-already-absent`. To resume an interrupted apply, preview and apply the same root and source again.
 
 ## Consumer migration
 

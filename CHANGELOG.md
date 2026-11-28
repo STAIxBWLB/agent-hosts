@@ -7,6 +7,7 @@ During 0.x, a breaking API change, receipt format change, or host path change is
 ### Minor changes
 
 - Added verified host skill roots and receipt-backed skill link preview, apply and undo. Skill support includes Claude, Codex, Pi, Qwen, OpenCode, and Gemini.
+- `RefusalCode` gains `invalid-skill-override`, `foreign-skill-link`, `skill-tool-marker`, `system-reserved-skill`, `unmanaged-skill-target`, and `profile-root-changed`.
 
 ## 0.2.0
 
