@@ -13,18 +13,18 @@ bun add --exact @staix/agent-hosts@0.1.0
 | Host ID | Default MCP files | Format | Verified versions |
 | --- | --- | --- | --- |
 | `claude` | user `~/.claude.json` | JSON `mcpServers` | `2.1.332` |
-| `codex` | user `~/.codex/config.toml` | TOML `mcp_servers` | `0.165.0` |
+| `codex` | user `~/.codex/config.toml` | TOML `mcp_servers` | `0.165.0`, `0.172.0` |
 | `kimi` | user `~/.kimi-code/mcp.json` / project `.kimi-code/mcp.json` | JSON `mcpServers` | `2.7.2` |
-| `pi` | user `~/.pi/agent/mcp.json` | JSON `mcpServers` | `1.6.0` |
-| `qwen` | user `~/.qwen/settings.json` | JSON `mcpServers` | `0.26.1` |
-| `jcode` | user `~/.jcode/mcp.json` | JSON `servers` (alias `mcpServers`) | `0.99.1` |
-| `opencode` | user `~/.config/opencode/opencode.json` | JSON `mcp` | `1.18.35` |
-| `gemini` | user `~/.gemini/settings.json` | JSON `mcpServers` | `0.61.0` |
+| `pi` | user `~/.pi/agent/mcp.json` | JSON `mcpServers` | `1.6.0`, `1.6.1` |
+| `qwen` | user `~/.qwen/settings.json` | JSON `mcpServers` | `0.26.1`, `0.27.1` |
+| `jcode` | user `~/.jcode/mcp.json` | JSON `servers` (alias `mcpServers`) | `0.99.1`, `1.0.3` |
+| `opencode` | user `~/.config/opencode/opencode.json` | JSON `mcp` | `1.18.35`, `1.19.5` |
+| `gemini` | user `~/.gemini/settings.json` | JSON `mcpServers` | `0.61.0`, `0.67.0` |
 | `agy` | project `.agents/mcp_config.json` | JSON `mcpServers` | `1.5.18` |
 
-`HOSTS` records the file scopes, environment overrides, format, entry fields, and verified versions. `HostDefinition.entry` lists the minimum fields read by the host. Extra fields, including `env`, pass through. `CLAUDE_CONFIG_DIR` moves the Claude file into that directory as `.claude.json`. `QWEN_HOME` expands `~` against the injected home. A set but empty `JCODE_HOME` is refused. OpenCode and Gemini honor absolute `XDG_CONFIG_HOME` and `GEMINI_CLI_HOME` respectively, with an empty value treated as unset. [Version evidence](https://github.com/STAIxBWLB/agent-hosts/pull/5)
+`HOSTS` records the file scopes, environment overrides, format, entry fields, and verified versions. `HostDefinition.entry` lists the minimum fields read by the host. Extra fields, including `env`, pass through. `CLAUDE_CONFIG_DIR` moves the Claude file into that directory as `.claude.json`. `QWEN_HOME` expands `~` against the injected home. A set but empty `JCODE_HOME` is refused. OpenCode and Gemini honor absolute `XDG_CONFIG_HOME` and `GEMINI_CLI_HOME` respectively, with an empty value treated as unset. Version evidence is available in [PR #5](https://github.com/STAIxBWLB/agent-hosts/pull/5), the [six-host verification receipt](docs/verification/2026-11-28-host-versions.md), and the [Antigravity 1.5.18 receipt](docs/verification/2026-11-27-agy-1.5.18.md).
 
-The unreleased next minor adds Antigravity support for the direct workspace file. The install command above pins 0.1.0. On the verified version, `agy mcp list` listed the user-scope control and omitted both project files. Pass `scopes: ["project"]` and `workspaceRoot` to resolve the project file. [Verification receipt](https://github.com/STAIxBWLB/agent-hosts/blob/main/docs/verification/2026-11-27-agy-1.5.18.md)
+The unreleased next minor adds Antigravity support for the direct workspace file. The install command above pins 0.1.0. On the verified version, `agy mcp list` listed the user-scope control and omitted both project files. Pass `scopes: ["project"]` and `workspaceRoot` to resolve the project file.
 
 ## API
 
