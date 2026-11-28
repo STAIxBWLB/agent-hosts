@@ -11,7 +11,7 @@ During 0.x, a breaking API change, receipt format change, or host path change is
 
 ### Consumer behavior changes
 
-- Agent-mem, vault-mem, and agent-research can drop their local Antigravity project writers. Use the previous writer's workspace root to find existing receipts. See the [migration recipe](README.md#consumer-migration).
+- Vault-mem and agent-research can drop their local Antigravity project writers. Use the previous writer's workspace root to find existing receipts. See the [migration recipe](README.md#consumer-migration).
 
 ## 0.1.0
 

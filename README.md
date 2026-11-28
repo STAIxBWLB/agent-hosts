@@ -90,20 +90,20 @@ The JSON codec accepts strict JSON and keeps unrelated bytes. The TOML codecs us
 
 ## Consumer migration
 
-For 0.1.0 migrations, use one PR per consumer and pin `@staix/agent-hosts` to the exact release. Keep the existing entry name and pass the consumer's existing setup directory as `receiptDir` so undo can find earlier receipts. Replay the [copy fixtures](fixtures/copies/) and [legacy receipts](fixtures/receipts/), and list behavior changes in the consumer PR. [Fixture divergences](fixtures/DIVERGENCES.md)
+For each migration, use one PR per consumer and pin `@staix/agent-hosts` to the exact release. Keep the existing entry name and pass the consumer's existing setup directory as `receiptDir` so undo can find earlier receipts. Replay the [copy fixtures](fixtures/copies/) and [legacy receipts](fixtures/receipts/), and list behavior changes in the consumer PR. [Fixture divergences](fixtures/DIVERGENCES.md)
 
 | Consumer | Migration |
 | --- | --- |
-| vault-mem | Pass entry name `vmem` and `<vault-mem home>/setup`. Remove the migrated host table and writers in the same PR. Keep the CLI output, console manifest, and Antigravity writer local. After a successful undo returning `legacy: true`, the consumer deletes the retained receipt. |
-| agent-research | Pass `ares` and `<family home>/research/setup`. Remove the migrated host table and writers in the same PR. Keep the CLI output, console manifest, and Antigravity writer local. After a successful undo returning `legacy: true`, the consumer deletes the retained receipt. |
-| agent-mem | Land the `@staix/agent-mem/platform` re-export of `realPath` first. Move MCP paths, lexical codecs, and entry handling to this package. Pass `amem` and `<memory home>/setup`. Keep hooks, the Pi extension, drift reports, writer roots, and the Antigravity writer local. Retain the prior journal when undo returns `legacy: true` because it also owns hook history. |
+| vault-mem | Pass entry name `vmem` and `<vault-mem home>/setup`. Remove the migrated host table and writers in the same PR. Keep the CLI output and console manifest local. Move the Antigravity writer to this package in 0.2.0 using the workspace root guidance below. After a successful undo returning `legacy: true`, the consumer deletes the retained receipt. |
+| agent-research | Pass `ares` and `<family home>/research/setup`. Remove the migrated host table and writers in the same PR. Keep the CLI output and console manifest local. Move the Antigravity writer to this package in 0.2.0 using the workspace root guidance below. After a successful undo returning `legacy: true`, the consumer deletes the retained receipt. |
+| agent-mem | Migration deferred. Agent-mem keeps its own resolver, codecs, and `realPath`. Revisit when this package can be pinned under its writer attestation. [agent-mem #648](https://github.com/STAIxBWLB/agent-mem/issues/648) |
 | agent-hub | Optionally adopt the path and format table after the other migrations if it removes duplicate code. Keep its project-scoped writers and adapter policy local. |
 
 Vault-mem and agent-research gain Qwen tilde expansion and refuse an explicitly empty Jcode override. Both can disable managed-profile redirects to preserve their literal-path behavior. The package validates host overrides. When apply returns `legacy: true` and `supersedes`, the package receipt now owns the original baseline. Retire the superseded receipt after success. Agent-mem preserves any hook records it still needs before retiring a journal.
 
-For 0.2.0 migrations, consumers can drop their local Antigravity project writer. Select `hosts: ["agy"]` and `scopes: ["project"]` and supply the same `workspaceRoot` the previous writer used.
+With 0.2.0, vault-mem and agent-research can drop their local Antigravity project writers. Select `hosts: ["agy"]` and `scopes: ["project"]` and supply the same `workspaceRoot` the previous writer used.
 
-- Agent-mem passes the Git top-level directory normalized with `realPath`. Its legacy journal filename uses a digest of that root.
+- When agent-mem revisits migration, pass the Git top-level directory normalized with `realPath`. Its legacy journal filename uses a digest of that root.
 - Vault-mem and agent-research pass the same working directory their previous release used as the root. Their legacy receipt filenames hash the literal configuration file path.
 
 A different root targets a different file. With respect to the original receipt, apply returns no `supersedes` and undo returns `no-receipt`.
