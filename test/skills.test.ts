@@ -197,7 +197,7 @@ test("finishes a retarget whose rename happened before the previous link was rem
     },
   };
   writeFileSync(original.receipt, JSON.stringify(newReceipt));
-  expect(applySkillEntry(planSkillEntry(moved)).change).toBe("unchanged");
+  expect(applySkillEntry(planSkillEntry(moved)).change).toBe("retarget");
   expect(readdirSync(options.root)).toEqual([]);
   expect(undoSkillEntry(moved).change).toBe("removed");
 });
@@ -283,5 +283,36 @@ test("a destination that appears after receipt publication survives staging roll
   }
   expect(readFileSync(preview.targetPath, "utf8")).toBe("foreign");
   expect(readdirSync(options.root)).toEqual([options.name]);
+  expect(readdirSync(options.receiptDir)).toEqual([]);
+});
+
+test("refuses source directories that contain the destination skill root", () => {
+  const root = join(options.sourcePath, "skills");
+  expect(planSkillEntry({ ...options, root })).toMatchObject({
+    code: "invalid-entry", reason: expect.stringContaining("choose a source in a separate directory"),
+  });
+  expect(existsSync(root)).toBe(false);
+});
+
+test("undo retires ownership when the recorded link was deleted externally", () => {
+  const { receipt, targetPath } = applySkillEntry(planSkillEntry(options));
+  unlinkSync(targetPath);
+  expect(undoSkillEntry(options)).toMatchObject({ change: "unchanged", code: "entry-already-absent" });
+  expect(existsSync(receipt)).toBe(false);
+  expect(undoSkillEntry(options).code).toBe("no-receipt");
+});
+
+test("a staged link that fails identification is cleaned up with its original error intact", () => {
+  const readlink = fs.readlinkSync;
+  const fault = spyOn(fs, "readlinkSync").mockImplementation((file, options) => {
+    if (String(file).includes(".agent-hosts-skill-")) throw new Error("simulated identification failure");
+    return Reflect.apply(readlink, fs, [file, options]);
+  });
+  try {
+    expect(() => applySkillEntry(planSkillEntry(options))).toThrow("simulated identification failure");
+  } finally {
+    fault.mockRestore();
+  }
+  expect(readdirSync(options.root)).toEqual([]);
   expect(readdirSync(options.receiptDir)).toEqual([]);
 });
