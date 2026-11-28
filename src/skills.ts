@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, readlinkSync, renameSync, symlinkSync, unlinkSync, type Stats } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { checkPhysicalDirectory, ensureDirectory, publishImage, readImage, withConfigLock } from "./fs-safe.ts";
 import { SKILL_HOSTS, type SkillHostId } from "./hosts.ts";
 import type { ConfigImage } from "./json.ts";
@@ -199,12 +199,11 @@ function sourceLink(options: PlanSkillEntryOptions, targetPath: string): string 
   if (!plainAbsolute(options.sourcePath) || !checkPhysicalDirectory(options.sourcePath)) {
     fail("invalid-entry", String(options.sourcePath), "supply an existing physical source directory");
   }
-  const link = relative(dirname(targetPath), options.sourcePath);
-  const fromTarget = relative(targetPath, options.sourcePath);
-  if (!link || !fromTarget || (!fromTarget.startsWith("../") && fromTarget !== "..")) {
-    fail("invalid-entry", targetPath, "source must be outside the destination skill entry");
+  const outside = (path: string): boolean => path === ".." || path.startsWith(".." + sep);
+  if (!outside(relative(targetPath, options.sourcePath)) || !outside(relative(options.sourcePath, targetPath))) {
+    fail("invalid-entry", targetPath, "source and destination overlap and may create a recursive skill link; choose a source in a separate directory");
   }
-  return link;
+  return relative(dirname(targetPath), options.sourcePath);
 }
 
 function plan(options: PlanSkillEntryOptions): SkillPreview {
@@ -271,9 +270,9 @@ function rollback(path: string, image: ConfigImage, temporary: LinkIdentity, res
 }
 
 /** Finish a publication that reached rename, or roll back one that did not. */
-function recover(options: SkillEntryTarget): void {
+function recover(options: SkillEntryTarget): boolean {
   const { path, image, receipt } = readSkillReceipt(options);
-  if (!receipt?.pending) return;
+  if (!receipt?.pending) return false;
   const { installed, pending: { previous, temporary } } = receipt;
   const current = atRecordedRoot(installed, () => inspect(installed.targetPath).identity);
   if (sameLink(current, installed)) {
@@ -282,10 +281,11 @@ function recover(options: SkillEntryTarget): void {
     }
     const { pending: _pending, ...committed } = receipt;
     publishImage(path, receiptLimit, image, receiptImage(committed));
-    return;
+    return true;
   }
   const restoration = previous ? receiptImage({ version: 1, host: receipt.host, name: receipt.name, installed: previous }) : absentImage;
   rollback(path, image, temporary, restoration);
+  return false;
 }
 
 export function applySkillEntry(preview: SkillEntryPlan): SkillEntryResult {
@@ -299,11 +299,12 @@ export function applySkillEntry(preview: SkillEntryPlan): SkillEntryResult {
       }
       const staged = readSkillReceipt(options);
       const freshPendingPreview = staged.receipt?.pending !== undefined && preview.intent === pendingIntent(staged.image);
-      if (staged.receipt?.pending) plan(options);
-      recover(options);
+      const resumed = staged.receipt?.pending ? plan(options) : undefined;
+      if (recover(options) && resumed) {
+        return { change: resumed.change, targetPath, receipt: receiptPath };
+      }
       const current = plan(options);
-      const resumed = staged.receipt?.pending && current.change === "unchanged";
-      if (!freshPendingPreview && !resumed
+      if (!freshPendingPreview
         && (current.intent !== preview.intent || current.change !== preview.change)) {
         fail("changed-since-preview", targetPath, "skill state changed; preview it again before applying");
       }
@@ -315,19 +316,22 @@ export function applySkillEntry(preview: SkillEntryPlan): SkillEntryResult {
       ensureDirectory(parentPath);
       const parent = checkPhysicalDirectory(parentPath)!;
       const temporaryPath = join(parentPath, `.agent-hosts-skill-${randomUUID()}.tmp`);
-      symlinkSync(sourceLink(options, targetPath), temporaryPath);
-      const temporary = identify(temporaryPath, lstatSync(temporaryPath));
-      const installed = { ...temporary, targetPath };
-      const pending: SkillReceipt = {
-        version: 1, host: options.host, name: options.name, installed,
-        pending: { temporary, previous: receipt?.installed ?? null },
-      };
-      const stagedImage = receiptImage(pending);
-      let journaled = false;
+      let created = false;
+      let named: Stats | undefined;
+      let journal: { image: ConfigImage; link: LinkIdentity } | undefined;
       let renamed = false;
       try {
+        symlinkSync(sourceLink(options, targetPath), temporaryPath);
+        created = true;
+        named = lstatSync(temporaryPath);
+        const temporary = identify(temporaryPath, named);
+        const pending: SkillReceipt = {
+          version: 1, host: options.host, name: options.name, installed: { ...temporary, targetPath },
+          pending: { temporary, previous: receipt?.installed ?? null },
+        };
+        const stagedImage = receiptImage(pending);
         publishImage(receiptPath, receiptLimit, image, stagedImage);
-        journaled = true;
+        journal = { image: stagedImage, link: temporary };
         const refreshed = checkPhysicalDirectory(parentPath);
         if (!refreshed || parent.dev !== refreshed.dev || parent.ino !== refreshed.ino
           || !sameLink(inspect(temporaryPath).identity, temporary)) {
@@ -339,21 +343,32 @@ export function applySkillEntry(preview: SkillEntryPlan): SkillEntryResult {
         if (stillPresent !== expectedPresent) {
           fail("changed-since-preview", targetPath, "destination changed after staging; inspect it before retrying");
         }
+        // ponytail: rename(2) can replace a foreign file or link created after this check.
+        // The receipt lock coordinates cooperating writers only.
         renameSync(temporaryPath, targetPath);
         renamed = true;
         recover(options);
         return result;
       } catch (error) {
-        if (journaled && !renamed) {
+        if (journal && !renamed) {
           try {
-            rollback(receiptPath, stagedImage, temporary, image);
+            rollback(receiptPath, journal.image, journal.link, image);
           } catch (rollbackError) {
             throw new AggregateError([error, rollbackError], "Skill staging failed and cleanup needs inspection");
           }
+        } else if (created && !journal) {
+          try {
+            const currentParent = checkPhysicalDirectory(parentPath);
+            const current = stat(temporaryPath);
+            if (currentParent?.dev === parent.dev && currentParent.ino === parent.ino
+              && current?.isSymbolicLink() && (!named || (current.dev === named.dev && current.ino === named.ino))) {
+              unlinkSync(temporaryPath);
+            }
+          } catch {
+            // Do not replace the publication error with a cleanup error.
+          }
         }
         throw error;
-      } finally {
-        if (!journaled && sameLink(inspect(temporaryPath).identity, temporary)) unlinkSync(temporaryPath);
       }
     });
   } catch (error) {
