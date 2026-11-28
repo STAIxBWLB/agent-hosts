@@ -1,6 +1,6 @@
 # agent-hosts
 
-- Implement the accepted spec (#1, stage 2 of STAIxBWLB/agent-hub#1495) on a branch with a draft PR. Change the spec first when the code must differ.
+- Implement an open spec issue only after the owner says to start, on a branch with a draft PR. Change the spec first when the code must differ.
 - Zero runtime dependencies. Strict TypeScript, `.ts` imports, `noUncheckedIndexedAccess`.
 - Each host shape in `HOSTS` carries the host versions it was verified on; never add or change a shape without that evidence in the PR.
 - Edits are lexical: parse strictly first, change only the owned entry, never re-render unrelated configuration. Refuse links in configuration and receipt paths and bound every read.
