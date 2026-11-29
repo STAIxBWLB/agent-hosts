@@ -152,7 +152,7 @@ export function resolveHostPaths(options: ResolveHostPathsOptions): HostPaths {
     } };
   }
   const suiteRoot = suiteHome || join(hubHome || join(home, ".agenthub"), "suite");
-  return { home, paths, legacyPaths, redirects, refusals, roots, suiteReceipts: resolve(suiteRoot, "receipts") };
+  return { home, paths, legacyPaths, redirects, refusals, roots, suiteReceipts: join(canonical(suiteRoot), "receipts") };
 }
 
 export interface ResolveSkillRootsOptions extends Omit<ResolveHostPathsOptions, "hosts"> {

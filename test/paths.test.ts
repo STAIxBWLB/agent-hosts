@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { HOSTS, resolveHostPaths } from "@staix/agent-hosts";
+import { HOSTS, realPath, resolveHostPaths } from "@staix/agent-hosts";
 
 const temporary: string[] = [];
 afterEach(() => {
@@ -31,7 +31,7 @@ test("resolves only the verified MCP files under the supplied home by default", 
   };
   expect(resolveHostPaths({ env: {}, home })).toEqual({
     home,
-    suiteReceipts: join(home, ".agenthub/suite/receipts"),
+    suiteReceipts: join(realPath(home), ".agenthub/suite/receipts"),
     paths: expected,
     legacyPaths: expected,
     redirects: [],
@@ -125,7 +125,7 @@ test.each(["codex-accounts/example/home", "codex-runtime-home/home"])(
       { target: "codex", from: join(codexProfile, "config.toml"), to: join(home, ".codex/config.toml"), reason: "Orca re-syncs this managed file from the personal source" },
     ]);
     expect(resolveHostPaths({ env, home, hosts, redirectManagedProfiles: false })).toEqual({
-      home, suiteReceipts: join(home, ".agenthub/suite/receipts"), paths: legacyPaths, legacyPaths, redirects: [], refusals: [],
+      home, suiteReceipts: join(realPath(home), ".agenthub/suite/receipts"), paths: legacyPaths, legacyPaths, redirects: [], refusals: [],
       roots: {
         claude: { current: [claudeAlias], legacy: [claudeAlias] },
         codex: { current: [codexProfile], legacy: [codexProfile] },
@@ -184,8 +184,8 @@ test("suite receipt lookup uses the trimmed suite override, then the hub overrid
   const hub = join(home, "custom-hub");
   const options = { home, hosts: ["copilot"] as const };
   expect(resolveHostPaths({ ...options, env: { AGENT_SUITE_HOME: ` ${suite} `, AGENTHUB_HOME: hub } }).suiteReceipts)
-    .toBe(join(suite, "receipts"));
+    .toBe(join(realPath(home), "custom-suite/receipts"));
   expect(resolveHostPaths({ ...options, env: { AGENT_SUITE_HOME: " ", AGENTHUB_HOME: ` ${hub} ` } }).suiteReceipts)
-    .toBe(join(hub, "suite/receipts"));
-  expect(resolveHostPaths({ ...options, env: {} }).suiteReceipts).toBe(join(home, ".agenthub/suite/receipts"));
+    .toBe(join(realPath(home), "custom-hub/suite/receipts"));
+  expect(resolveHostPaths({ ...options, env: {} }).suiteReceipts).toBe(join(realPath(home), ".agenthub/suite/receipts"));
 });

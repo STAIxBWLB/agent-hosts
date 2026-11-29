@@ -267,7 +267,7 @@ function applyPlan(plan: PlannedEntry, { receiptDir, env }: ApplyEntryOptions): 
     const next = makePlan(selection, plan.entry, current, routes, [], plan.owner);
     if (next.intent !== plan.intent) throw new EntryRefusal("invalid-plan", `${plan.file}: plan intent changed; generate a fresh plan`);
     if (receipt?.pending) {
-      if (receipt.pending.kind !== "apply" || receipt.intent !== plan.intent || receipt.owner !== plan.owner) {
+      if (receipt.pending.kind !== "apply" || receipt.intent !== plan.intent) {
         throw new EntryRefusal("pending-operation", `${path}: another write is pending; retry the interrupted operation first`, { file: path });
       }
       const backup = readRecovery(path, { ...receipt, pending: receipt.pending });

@@ -21,7 +21,9 @@ interface Family {
     afterApply?: Snapshot;
     afterUndo?: Snapshot;
     suiteReceipt?: string;
+    suiteReceipts?: string;
     links?: Record<string, string>;
+    directoryLinks?: Record<string, string>;
   }[];
   receiptNames?: { file: string; name: string; basename: string }[];
 }
@@ -59,7 +61,13 @@ for (const filename of readdirSync(join(fixtures, "v1")).filter((file) => file.e
       const home = temporaryHome();
       const expand = (value: string) => value.replaceAll("$FIXTURE", home);
       const env = Object.fromEntries(Object.entries(item.env).map(([key, value]) => [key, expand(value)]));
+      for (const [path, destination] of Object.entries(item.directoryLinks ?? {})) {
+        mkdirSync(expand(destination), { recursive: true });
+        mkdirSync(dirname(expand(path)), { recursive: true });
+        symlinkSync(expand(destination), expand(path), "dir");
+      }
       const paths = resolveHostPaths({ home, env, hosts: [item.host] });
+      if (item.suiteReceipts) expect(paths.suiteReceipts).toBe(expand(item.suiteReceipts));
       const file = expand(item.file);
       expect(paths.paths[item.host]).toEqual([file]);
       const selection = { host: item.host, file, name: item.name };

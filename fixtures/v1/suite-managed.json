@@ -167,6 +167,129 @@
           "mode": 384
         }
       }
+    },
+    {
+      "id": "linked-default-hub-without-suite-receipt",
+      "host": "copilot",
+      "name": "managed",
+      "key": "mcpServers",
+      "file": "$FIXTURE/.copilot/mcp-config.json",
+      "env": {},
+      "entry": {
+        "command": "asuite",
+        "args": [
+          "mcp-shim",
+          "example"
+        ],
+        "type": "local",
+        "tools": [
+          "*"
+        ]
+      },
+      "plan": {
+        "change": "replace",
+        "files": [
+          "$FIXTURE/.copilot/mcp-config.json"
+        ]
+      },
+      "before": {
+        "$FIXTURE/.copilot/mcp-config.json": {
+          "text": "{\"mcpServers\":{\"other\":{\"command\":\"keep\"},\"managed\":{\"command\":\"previous\",\"args\":[\"mcp-shim\",\"example\"],\"type\":\"local\",\"tools\":[\"*\"]}},\"keep\":true}\n",
+          "mode": 384
+        }
+      },
+      "owner": "ares",
+      "afterApply": {
+        "$FIXTURE/.copilot/mcp-config.json": {
+          "text": "{\"mcpServers\":{\"other\":{\"command\":\"keep\"},\"managed\":{\"command\":\"asuite\",\"args\":[\"mcp-shim\",\"example\"],\"type\":\"local\",\"tools\":[\"*\"]}},\"keep\":true}\n",
+          "mode": 384
+        }
+      },
+      "afterUndo": {
+        "$FIXTURE/.copilot/mcp-config.json": {
+          "text": "{\"mcpServers\":{\"other\":{\"command\":\"keep\"},\"managed\":{\"command\":\"previous\",\"args\":[\"mcp-shim\",\"example\"],\"type\":\"local\",\"tools\":[\"*\"]}},\"keep\":true}\n",
+          "mode": 384
+        }
+      },
+      "directoryLinks": {
+        "$FIXTURE/.agenthub": "$FIXTURE/physical-hub"
+      },
+      "suiteReceipts": "$FIXTURE/physical-hub/suite/receipts"
+    },
+    {
+      "id": "linked-hub-override-with-asuite-receipt",
+      "host": "copilot",
+      "name": "managed",
+      "key": "mcpServers",
+      "file": "$FIXTURE/.copilot/mcp-config.json",
+      "env": {
+        "AGENTHUB_HOME": "$FIXTURE/hub-link"
+      },
+      "entry": {
+        "command": "asuite",
+        "args": [
+          "mcp-shim",
+          "example"
+        ],
+        "type": "local",
+        "tools": [
+          "*"
+        ]
+      },
+      "plan": {
+        "change": "refused",
+        "files": [
+          "$FIXTURE/.copilot/mcp-config.json"
+        ],
+        "code": "suite-managed"
+      },
+      "before": {
+        "$FIXTURE/.copilot/mcp-config.json": {
+          "text": "{\"mcpServers\":{\"other\":{\"command\":\"keep\"},\"managed\":{\"command\":\"previous\",\"args\":[\"mcp-shim\",\"example\"],\"type\":\"local\",\"tools\":[\"*\"]}},\"keep\":true}\n",
+          "mode": 384
+        }
+      },
+      "suiteReceipt": "receipts/package/owner-present.json",
+      "directoryLinks": {
+        "$FIXTURE/hub-link": "$FIXTURE/physical-hub"
+      },
+      "suiteReceipts": "$FIXTURE/physical-hub/suite/receipts"
+    },
+    {
+      "id": "linked-suite-receipts-refused",
+      "host": "copilot",
+      "name": "managed",
+      "key": "mcpServers",
+      "file": "$FIXTURE/.copilot/mcp-config.json",
+      "env": {},
+      "entry": {
+        "command": "asuite",
+        "args": [
+          "mcp-shim",
+          "example"
+        ],
+        "type": "local",
+        "tools": [
+          "*"
+        ]
+      },
+      "plan": {
+        "change": "refused",
+        "files": [
+          "$FIXTURE/.copilot/mcp-config.json"
+        ],
+        "code": "invalid-receipt"
+      },
+      "before": {
+        "$FIXTURE/.copilot/mcp-config.json": {
+          "text": "{\"mcpServers\":{\"other\":{\"command\":\"keep\"},\"managed\":{\"command\":\"previous\",\"args\":[\"mcp-shim\",\"example\"],\"type\":\"local\",\"tools\":[\"*\"]}},\"keep\":true}\n",
+          "mode": 384
+        }
+      },
+      "directoryLinks": {
+        "$FIXTURE/.agenthub/suite/receipts": "$FIXTURE/physical-receipts"
+      },
+      "suiteReceipts": "$FIXTURE/.agenthub/suite/receipts"
     }
   ]
 }
