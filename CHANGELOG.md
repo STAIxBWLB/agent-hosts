@@ -2,7 +2,7 @@
 
 During 0.x, a breaking API change, receipt format change, or host path change is a minor release. A new host or scope widens a closed union and also requires a minor with a changelog note. Other changes are patches. Version 1.0.0 follows the vault-mem, agent-research, and agent-mem migrations. A host definition change also requires an exact pin update in each consumer.
 
-## Unreleased
+## 0.4.0
 
 ### Minor changes
 
