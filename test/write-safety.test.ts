@@ -171,6 +171,21 @@ test("retries an interrupted apply and finalizes an interrupted undo", () => {
   expect(existsSync(applied.receipt)).toBe(false);
 });
 
+test("finishes a published ownerless apply when the retry provides an owner", () => {
+  const { target, receiptDir } = fixture();
+  const options = { ...target, entry: { command: "fixture" } };
+  const plan = planEntry(options);
+  if (plan.change === "refused") throw new Error(plan.reason);
+  const applied = applyEntry(plan, { receiptDir });
+  const receipt = JSON.parse(readFileSync(applied.receipt, "utf8"));
+  const pending = { kind: "apply", start: imageKey(plan.before), result: imageKey(plan.after) };
+  writeFileSync(applied.receipt, JSON.stringify({ ...receipt, pending }));
+
+  expect(applyEntry(planEntry({ ...options, owner: "example" }), { receiptDir }).change).toBe("unchanged");
+  expect(JSON.parse(readFileSync(applied.receipt, "utf8"))).toEqual(receipt);
+  expect(undoEntry({ ...target, receiptDir }).change).toBe("removed");
+});
+
 test("refuses TOML inline parents when editing would re-render a sibling entry", () => {
   const { file, target, receiptDir } = fixture("codex");
   mkdirSync(dirname(file), { recursive: true });

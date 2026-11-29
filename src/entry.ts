@@ -6,7 +6,7 @@ import { openCodeRouteReason, type HostPaths, type ResolveHostPathsOptions } fro
 import { createJsonMcpCodec, type ConfigImage } from "./json.ts";
 import { SETUP_CONFIG_BYTES, setTomlPath } from "./toml.ts";
 import { publishImage, readImage, sameImage, withConfigLock } from "./fs-safe.ts";
-import { digest, findPackageReceipt, imageDigest, readRecovery, writeReceipt, writeRecovery, type Receipt, type ReceiptTarget } from "./receipt.ts";
+import { digest, findPackageReceipt, imageDigest, isReceiptOwner, readReceipt, readRecovery, receiptPath, writeReceipt, writeRecovery, type Receipt, type ReceiptTarget } from "./receipt.ts";
 import { readLegacyReceipt, type LegacyReceipt } from "./receipt-legacy.ts";
 import { asEntryRefusal, EntryRefusal, type RefusalCode } from "./refusal.ts";
 
@@ -17,6 +17,7 @@ export interface EntryTarget {
 }
 
 export interface PlanEntryOptions extends EntryTarget {
+  owner?: string;
   entry: Readonly<Record<string, unknown>> | null;
 }
 
@@ -31,6 +32,8 @@ export type UndoNoopCode = typeof UNDO_NOOP_CODES[number];
 
 type Change = "add" | "replace" | "remove" | "unchanged";
 type PlannedEntry = ReceiptTarget & {
+  owner?: string;
+  suiteReceipts?: string;
   change: Change;
   entry: Readonly<Record<string, unknown>> | null;
   current: unknown;
@@ -150,7 +153,12 @@ function makePlan(
   before: ConfigImage,
   opencodeRoutes?: readonly string[],
   legacyPaths: readonly string[] = [],
+  owner?: string,
+  suiteReceipts?: string,
 ): PlannedEntry {
+  if (owner !== undefined && !isReceiptOwner(owner)) {
+    throw new EntryRefusal("invalid-entry", "provide a nonempty receipt owner of up to 256 bytes without control characters");
+  }
   assertHostEdit(selection, requested, opencodeRoutes);
   return editConfig(selection.file, () => {
     const encoded = JSON.stringify(requested);
@@ -165,8 +173,26 @@ function makePlan(
     if (!isDeepStrictEqual(codec.read(after), desired)) throw new EntryRefusal("invalid-entry", "codec did not produce the requested entry");
     const intent = digest([selection.host, selection.file, selection.name, entry]);
     return { ...selection, entry, change: sameImage(before, after) ? "unchanged" : entry === null ? "remove" : current === undefined ? "add" : "replace",
-      before, after, current, intent, legacyPaths, ...(opencodeRoutes ? { opencodeRoutes } : {}) };
+      before, after, current, intent, legacyPaths, ...(owner === undefined ? {} : { owner }),
+      ...(suiteReceipts === undefined ? {} : { suiteReceipts }), ...(opencodeRoutes ? { opencodeRoutes } : {}) };
   });
+}
+
+function assertSuiteOwnership(selection: ReceiptTarget, directory: string | undefined, owner: string | undefined): void {
+  if (directory === undefined) return;
+  let receipt: Receipt | undefined;
+  try {
+    receipt = readReceipt(receiptPath(directory, selection), selection).receipt;
+  } catch (cause) {
+    throw new EntryRefusal("invalid-receipt", `${selection.file}: cannot read the suite receipt; ${message(cause)}`, {
+      cause, file: selection.file,
+    });
+  }
+  if (receipt?.owner === "asuite" && owner !== "asuite") {
+    throw new EntryRefusal("suite-managed", `${selection.file}: this entry is managed by asuite; run asuite sync`, {
+      file: selection.file,
+    });
+  }
 }
 
 export function planEntry(options: PlanEntryOptions): EntryPlan {
@@ -177,7 +203,11 @@ export function planEntry(options: PlanEntryOptions): EntryPlan {
     const routes = selection.host === "opencode"
       ? options.paths.refusals.flatMap((item) => item.host === "opencode" && item.code === "opencode-config-route" && item.variable ? [item.variable] : [])
       : undefined;
-    return makePlan(selection, options.entry, readImage(selection.file, SETUP_CONFIG_BYTES), routes, [...options.paths.legacyPaths[selection.host] ?? []]);
+    const legacyPaths = [...options.paths.legacyPaths[selection.host] ?? []];
+    const { suiteReceipts, suiteReceiptRefusal } = options.paths;
+    if (suiteReceiptRefusal) throw new EntryRefusal(suiteReceiptRefusal.code, suiteReceiptRefusal.reason, { file });
+    assertSuiteOwnership(selection, suiteReceipts, options.owner);
+    return makePlan(selection, options.entry, readImage(file, SETUP_CONFIG_BYTES), routes, legacyPaths, options.owner, suiteReceipts);
   } catch (error) {
     const refusal = asEntryRefusal(error, file ?? options.host, file);
     return { change: "refused", code: refusal.code, reason: refusal.reason, ...(refusal.file ? { file: refusal.file } : {}) };
@@ -222,6 +252,7 @@ function applyPlan(plan: PlannedEntry, { receiptDir, env }: ApplyEntryOptions): 
   if (!Object.hasOwn(HOSTS, plan.host)) throw new EntryRefusal("invalid-target", `${plan.host}: select a supported host and replan`);
   const selection = { host: plan.host, file: plan.file, name: plan.name };
   return withConfigLock(plan.file, () => {
+    assertSuiteOwnership(selection, plan.suiteReceipts, plan.owner);
     const current = readImage(plan.file, SETUP_CONFIG_BYTES);
     const { path, image, receipt } = findPackageReceipt(receiptDir, selection, plan.legacyPaths);
     let routes: readonly string[] | undefined;
@@ -233,7 +264,7 @@ function applyPlan(plan: PlannedEntry, { receiptDir, env }: ApplyEntryOptions): 
       const updated = HOSTS.opencode.files[0].routeVariables.filter((variable) => env[variable]?.trim());
       routes = [...plan.opencodeRoutes, ...updated];
     }
-    const next = makePlan(selection, plan.entry, current, routes);
+    const next = makePlan(selection, plan.entry, current, routes, [], plan.owner);
     if (next.intent !== plan.intent) throw new EntryRefusal("invalid-plan", `${plan.file}: plan intent changed; generate a fresh plan`);
     if (receipt?.pending) {
       if (receipt.pending.kind !== "apply" || receipt.intent !== plan.intent) {
@@ -250,7 +281,7 @@ function applyPlan(plan: PlannedEntry, { receiptDir, env }: ApplyEntryOptions): 
       if (backup.receipt) writeReceipt(backup.path, backup.image);
       return appliedResult(selection, path, next.change, receipt.intent, legacy);
     }
-    if (receipt && receipt.intent === plan.intent && next.change === "unchanged") {
+    if (receipt && receipt.intent === plan.intent && receipt.owner === plan.owner && next.change === "unchanged") {
       return result(selection, path, "unchanged", receipt.intent);
     }
     if (!sameImage(current, plan.before) || !sameImage(next.after, plan.after)) {
@@ -259,9 +290,13 @@ function applyPlan(plan: PlannedEntry, { receiptDir, env }: ApplyEntryOptions): 
 
     const legacy = receipt ? undefined : readLegacyReceipt(receiptDir, selection, plan.legacyPaths);
     const baseline = receipt ? restoreOwned(receipt, current, plan.file) : legacy ? legacyBaseline(selection, legacy, current) : current;
-    if (next.change === "unchanged" && !legacy) return result(selection, path, "unchanged", next.intent);
+    const { owner } = plan;
+    if (next.change === "unchanged" && !legacy && (!receipt || receipt.owner === owner)) {
+      return result(selection, path, "unchanged", next.intent);
+    }
     const completed: Receipt = {
       version: 1, ...selection, file: receipt?.file ?? selection.file, intent: next.intent, before: baseline, after: next.after,
+      ...(owner === undefined ? {} : { owner }),
     };
     if (next.change === "unchanged") {
       writeReceipt(path, image, completed);
@@ -388,6 +423,7 @@ function legacyBaseline(selection: ReceiptTarget, legacy: LegacyReceipt, current
 }
 
 export interface EntryReceipt {
+  owner?: string;
   file: string;
   receipt: string;
   intent: string;
@@ -424,8 +460,8 @@ export function readEntryReceipt(options: EntryTarget & { receiptDir: string }):
     const legacyPaths = options.paths.legacyPaths[options.host];
     const { path, receipt } = findPackageReceipt(options.receiptDir, selection, legacyPaths);
     if (receipt) {
-      const { file, intent, before, after, pending } = receipt;
-      return { file, receipt: path, intent, before, after, ...(pending ? { pending } : {}) };
+      const { file, intent, before, after, owner, pending } = receipt;
+      return { file, receipt: path, intent, before, after, ...(owner === undefined ? {} : { owner }), ...(pending ? { pending } : {}) };
     }
     const legacy = readLegacyReceipt(options.receiptDir, selection, legacyPaths);
     return legacy ? legacyView(selection, legacy) : undefined;

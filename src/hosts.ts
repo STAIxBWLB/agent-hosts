@@ -109,6 +109,13 @@ export const HOSTS = {
     entry: stdio,
     verified: ["0.61.0", "0.67.0"],
   },
+  copilot: {
+    id: "copilot",
+    files: [{ scope: "user", path: "mcp-config.json", override: { key: "COPILOT_HOME", rule: "absolute-only", directory: ".copilot" } }],
+    format: mcpServers,
+    entry: { ...stdio, type: "local", tools: "string[]" },
+    verified: ["1.0.107"],
+  },
   agy: {
     id: "agy",
     files: [{ scope: "project", path: ".agents/mcp_config.json" }],

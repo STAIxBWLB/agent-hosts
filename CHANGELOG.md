@@ -2,6 +2,14 @@
 
 During 0.x, a breaking API change, receipt format change, or host path change is a minor release. A new host or scope widens a closed union and also requires a minor with a changelog note. Other changes are patches. Version 1.0.0 follows the vault-mem, agent-research, and agent-mem migrations. A host definition change also requires an exact pin update in each consumer.
 
+## Unreleased
+
+### Minor changes
+
+- `HostId` gains `copilot` for the user-scoped Copilot CLI configuration verified on 1.0.107.
+- Version 1 entry receipts accept an optional owner. `RefusalCode` gains `suite-managed` to protect entries owned by `asuite` at preview and apply.
+- Added a SHA-256 manifest, package receipt fixtures, and replayable host behavior and receipt name fixtures for cross-language consumers.
+
 ## 0.3.0
 
 ### Minor changes

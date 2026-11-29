@@ -20,9 +20,12 @@ bun add --exact @staix/agent-hosts@0.3.0
 | `jcode` | user `~/.jcode/mcp.json` | JSON `servers` (alias `mcpServers`) | `0.99.1`, `1.0.3` |
 | `opencode` | user `~/.config/opencode/opencode.json` | JSON `mcp` | `1.18.35`, `1.19.5` |
 | `gemini` | user `~/.gemini/settings.json` | JSON `mcpServers` | `0.61.0`, `0.67.0` |
+| `copilot` | user `~/.copilot/mcp-config.json` | JSON `mcpServers` | `1.0.107` |
 | `agy` | project `.agents/mcp_config.json` | JSON `mcpServers` | `1.5.18` |
 
 `HOSTS` records the file scopes, environment overrides, format, entry fields, and verified versions. `HostDefinition.entry` lists the minimum fields read by the host. Extra fields, including `env`, pass through. `CLAUDE_CONFIG_DIR` moves the Claude file into that directory as `.claude.json`. `QWEN_HOME` expands `~` against the injected home. A set but empty `JCODE_HOME` is refused. OpenCode and Gemini honor absolute `XDG_CONFIG_HOME` and `GEMINI_CLI_HOME` respectively, with an empty value treated as unset. Version evidence is available in [PR #5](https://github.com/STAIxBWLB/agent-hosts/pull/5), the [six-host verification receipt](docs/verification/2026-11-28-host-versions.md), and the [Antigravity 1.5.18 receipt](docs/verification/2026-11-27-agy-1.5.18.md).
+
+Copilot uses an absolute `COPILOT_HOME` and falls back to `~/.copilot` when it is empty or unset. The resolver refuses relative values to avoid routing a write through the current working directory. See the [Copilot 1.0.107 verification receipt](docs/verification/2026-11-29-copilot-1.0.107.md).
 
 Version 0.2.0 adds Antigravity support for the direct workspace file. On the verified version, `agy mcp list` listed the user-scope control and omitted both project files. Pass `scopes: ["project"]` and `workspaceRoot` to resolve the project file.
 
@@ -50,10 +53,10 @@ if (plan.change === "refused") throw new Error(plan.reason);
 
 - `realPath(path)` resolves an existing physical path and throws for a missing path or dangling link. It handles Bun's backslash and symlink-parent edge cases.
 - `resolveHostPaths({ env, home, workspaceRoot?, hosts?, scopes?, redirectManagedProfiles? })` returns `home`, per-host `paths`, pre-redirect `legacyPaths`, `redirects`, per-host `refusals`, and per-host `roots.current` and `roots.legacy` for locating sibling files such as hooks. Pass the environment and home explicitly. It selects user files by default. Supply `scopes: ["project"]` and `workspaceRoot` for Kimi or Antigravity project files. Select exactly one file per host when calling the entry API. Managed Claude and Codex profiles redirect to the personal source by default. Set `redirectManagedProfiles: false` to keep the configured path. The resolver trims Claude, Codex, Kimi, and Pi overrides and omits files whose location override is invalid. Other hosts remain available.
-- `planEntry({ host, paths, name, entry })` returns `add`, `replace`, `remove`, `unchanged`, or `refused` with a stable `code` and a human-readable `reason`. A successful preview contains the decoded `current` entry (or `undefined`), the before and after images, and an intent digest. Supply a plain JSON-compatible entry object or use `entry: null` to remove an entry with an undo receipt. Removing an absent entry is unchanged. Preview writes nothing.
+- `planEntry({ host, paths, name, entry, owner? })` returns `add`, `replace`, `remove`, `unchanged`, or `refused` with a stable `code` and a human-readable `reason`. A successful preview contains the decoded `current` entry (or `undefined`), the before and after images, and an intent digest. Supply a plain JSON-compatible entry object or use `entry: null` to remove an entry with an undo receipt. Removing an absent entry is unchanged. Preview writes nothing. A suite receipt owned by `asuite` returns `suite-managed` for other callers and directs them to run `asuite sync`.
 - `applyEntry(plan, { receiptDir, env? })` rechecks file state and host policy under an exclusive lock, publishes the change, and records a versioned receipt. Use an absolute receipt directory. Generate a fresh plan if the file changed since preview. A matching entry with no receipt stays unclaimed. OpenCode requires fresh injected `env` on every apply. The plan carries routing-variable names without storing their values.
 - `undoEntry({ host, paths, name, receiptDir })` restores the prior owned entry or removes the one it installed. A conflicting edit to the entry is left in place and the error names the file. The result identifies the config and receipt paths. If `legacy: true` is returned, the legacy receipt still exists and the consumer manages its cleanup. An unchanged undo carries a code from `UNDO_NOOP_CODES`. If someone deleted an installed entry, undo consumes its package receipt without restoring the prior entry. An explicit removal remains undoable.
-- `readEntryReceipt({ host, paths, name, receiptDir })` reads the current or historical receipt without writing. It returns `file`, `receipt`, `intent`, `before`, `after`, and optional `pending` or `legacy`. Entry-only legacy formats yield synthesized MCP images because they store values rather than file snapshots.
+- `readEntryReceipt({ host, paths, name, receiptDir })` reads the current or historical receipt without writing. It returns `file`, `receipt`, `intent`, `before`, `after`, and optional `owner`, `pending`, or `legacy`. Entry-only legacy formats yield synthesized MCP images because they store values rather than file snapshots.
 - `REFUSAL_CODES` lists stable refusal identifiers used by both path and entry operations. Apply and undo throw `EntryRefusal` with a `code`, a human-readable `reason`, and `file` when a path is known. Refused plans also include `file` when known.
 - `UNDO_NOOP_CODES` lists `no-receipt`, `entry-already-absent`, and `entry-already-restored` for unchanged undo results.
 
@@ -61,7 +64,9 @@ OpenCode preview and apply refuse nonblank `OPENCODE_CONFIG`, `OPENCODE_CONFIG_D
 
 Writes use bounded reads, refuse linked paths, and publish through a temporary file while preserving the config's mode. Configuration is capped at 8 MiB. The `<config>.agent-hosts.lock` file serializes package writers. Take any consumer-specific lock around package calls. If a stale lock blocks an operation, confirm that its writer has stopped before removing the named lock.
 
-Package receipts use `entry-<digest([file, name])>.json` and carry version 1. A pending replacement can temporarily store its previous receipt at `<receipt>.previous-<digest>`. Consumers scanning the receipt directory should ignore these recovery files. Apply and undo return the receipt intent when one is known. Retry the same plan after interrupted publication. Undo can cancel a pending apply while the config still matches its start image. After publication, finish the apply before undoing.
+The resolver sets `suiteReceipts` from the first nonblank value in `AGENT_SUITE_HOME/receipts`, `AGENTHUB_HOME/suite/receipts`, and `~/.agenthub/suite/receipts`, trimming the environment values before joining the paths. The suite home is resolved to its physical path before appending `receipts`. The receipt directory and file still refuse links. A relative override refuses entry previews. Apply repeats the suite ownership check under the config lock. A malformed or unsafe suite receipt yields `invalid-receipt`.
+
+Package receipts use `entry-<digest([file, name])>.json` and carry version 1. New receipts include the plan's `owner` when supplied. Existing receipts without an owner remain valid and belong to the tool holding them. The owner does not enter the intent digest. A pending replacement can temporarily store its previous receipt at `<receipt>.previous-<digest>`. Consumers scanning the receipt directory should ignore these recovery files. Apply and undo return the receipt intent when one is known. Retry the same plan after interrupted publication. Undo can cancel a pending apply while the config still matches its start image. After publication, finish the apply before undoing.
 
 ### Use the codecs directly
 
@@ -83,7 +88,7 @@ The JSON codec accepts strict JSON and keeps unrelated bytes. The TOML codecs us
 | `HostId`, `HostScope` | Keys of `HOSTS` and the `user` or `project` scope. Pass a hub-owned path through the host's environment override. |
 | `HostDefinition`, `HostConfig`, `HostFormat`, `HomeOverride` | Host metadata, per-file scope and path, JSON key or TOML table, and environment override rules. |
 | `ResolveHostPathsOptions`, `HostPaths`, `HostRedirect`, `HostRefusal` | Resolver inputs, its path maps, managed-profile redirects, and path refusals. |
-| `EntryTarget`, `PlanEntryOptions`, `ApplyEntryOptions` | Host, resolved paths, and name. Planning adds the desired `entry`. Apply takes a receipt directory and optional refreshed environment. |
+| `EntryTarget`, `PlanEntryOptions`, `ApplyEntryOptions` | Host, resolved paths, and name. Planning adds the desired `entry` and optional `owner`. Apply takes a receipt directory and optional refreshed environment. |
 | `EntryPlan`, `EntryResult`, `EntryReceipt` | Preview result, apply or undo result, and read-only receipt projection. |
 | `RefusalCode`, `UndoNoopCode` | Machine-readable identifiers from `REFUSAL_CODES` and `UNDO_NOOP_CODES`. |
 | `ConfigImage`, `JsonMcpCodecOptions` | Base64 `bytes` or `null` for an absent file, plus numeric `mode`, and the JSON codec's key and entry options. |
@@ -145,3 +150,7 @@ bun scripts/check-pack.ts
 CI runs tests with a temporary home. Tests inject fixture host paths and run offline. The npm tarball allowlist covers `src`, `fixtures`, `README.md`, `LICENSE`, and npm's required `package.json`.
 
 The npm package owner registers `STAIxBWLB/agent-hosts` with workflow filename `release.yml` and enables direct publishing. Each tag requires the person's consent. The workflow publishes via npm OIDC after checking that the tag matches the manifest version and its commit belongs to `main`. [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)
+
+## Cross-language fixture contract
+
+Vendor `fixtures/` at an exact release tag and verify the inventory and each SHA-256 against `fixtures/MANIFEST.sha256`. The fixture families cover host edits, refusal behavior, receipt compatibility, and receipt names. See the [fixture contract](fixtures/README.md).
