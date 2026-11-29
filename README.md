@@ -95,7 +95,15 @@ The JSON codec accepts strict JSON and keeps unrelated bytes. The TOML codecs us
 
 ## Skill roots and links
 
-`SKILL_HOSTS` lists verified user installation roots for Claude, Codex, Pi, Qwen, OpenCode, and Gemini. Each definition lists its verified host versions. `resolveSkillRoots({ home, env, hosts?, scopes?, workspaceRoot?, redirectManagedProfiles? })` returns roots, redirects and refusals. Use the injected home and environment. The resolver applies the same override validation and optional managed-profile redirects as MCP. For OpenCode, it selects `OPENCODE_CONFIG_DIR/skills` ahead of `XDG_CONFIG_HOME/opencode/skills`. Project scope has no supported skill roots in this release. See the [versioned skill root verification](docs/verification/2026-11-29-skill-roots.md).
+`SKILL_HOSTS` lists verified installation roots and host versions. `resolveSkillRoots({ home, env, hosts?, scopes?, workspaceRoot?, redirectManagedProfiles? })` returns roots, redirects and refusals. Use the injected home and environment. The resolver shares override validation and managed-profile redirects with MCP. OpenCode selects `OPENCODE_CONFIG_DIR/skills` ahead of `XDG_CONFIG_HOME/opencode/skills`. Claude, Codex, Pi, Qwen, OpenCode, and Gemini support user scope. [Verification for the six user-scope hosts](docs/verification/2026-11-29-skill-roots.md)
+
+| Host | User root | Project root |
+| --- | --- | --- |
+| Kimi Code | `$KIMI_CODE_HOME/skills` or `~/.kimi-code/skills` | `.kimi-code/skills` |
+| Jcode | `$JCODE_HOME/skills` or `~/.jcode/skills` | `.jcode/skills` |
+| Antigravity | `~/.gemini/antigravity-cli/skills` | `.agents/skills` |
+
+The resolver defaults to user scope. Include `"project"` in `scopes` and supply `workspaceRoot` to resolve project roots. With both scopes, the user root appears first. A project-capable host returns `invalid-target` when the requested project scope has no workspace root. Kimi's override must be absolute and is read literally. An empty value falls back to the default. Jcode refuses an empty override. Antigravity's user root is always based on the injected home. [Verification for Kimi, Jcode, and Antigravity](docs/verification/2026-11-29-skill-roots-agy-kimi-jcode.md)
 
 ```ts
 import { applySkillEntry, planSkillEntry, resolveSkillRoots, undoSkillEntry } from "@staix/agent-hosts";

@@ -129,13 +129,14 @@ export type HostId = keyof typeof HOSTS;
 
 export interface HostSkillDefinition {
   readonly path: string;
-  readonly override: HomeOverride;
+  readonly override?: HomeOverride;
+  readonly project?: string;
   readonly preferredOverride?: HomeOverride;
   readonly managedProfile?: "claude" | "codex";
   readonly verified: readonly [string, ...string[]];
 }
 
-/** Verified user installation roots. Hosts may discover skills from additional locations. */
+/** Verified installation roots. Hosts may discover skills from additional locations. */
 export const SKILL_HOSTS = {
   claude: {
     path: "skills",
@@ -169,6 +170,23 @@ export const SKILL_HOSTS = {
     path: ".gemini/skills",
     override: HOSTS.gemini.files[0].override,
     verified: ["0.67.0"],
+  },
+  kimi: {
+    path: "skills",
+    override: { key: "KIMI_CODE_HOME", rule: "absolute-only", directory: ".kimi-code" },
+    project: ".kimi-code/skills",
+    verified: ["2.8.1"],
+  },
+  jcode: {
+    path: "skills",
+    override: HOSTS.jcode.files[0].override,
+    project: ".jcode/skills",
+    verified: ["1.0.3"],
+  },
+  agy: {
+    path: ".gemini/antigravity-cli/skills",
+    project: ".agents/skills",
+    verified: ["1.5.20"],
   },
 } as const satisfies Partial<Record<HostId, HostSkillDefinition>>;
 
