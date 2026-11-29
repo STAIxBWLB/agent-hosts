@@ -16,6 +16,7 @@ export const REFUSAL_CODES = [
   "file-changed",
   "invalid-plan",
   "invalid-receipt",
+  "suite-managed",
   "managed-entry-changed",
   "pending-operation",
   "io-error",

@@ -33,6 +33,8 @@ export interface HostRefusal {
 
 export interface HostPaths {
   home: string;
+  suiteReceipts?: string;
+  suiteReceiptRefusal?: Omit<HostRefusal, "host">;
   paths: Partial<Record<HostId, string[]>>;
   /** Pre-redirect paths for validating receipts from older setup versions. */
   legacyPaths: Partial<Record<HostId, string[]>>;
@@ -140,7 +142,17 @@ export function resolveHostPaths(options: ResolveHostPathsOptions): HostPaths {
     legacyPaths[target] = legacy;
     roots[target] = { current: currentRoots, legacy: legacyRoots };
   }
-  return { home, paths, legacyPaths, redirects, refusals, roots };
+  const suiteHome = env.AGENT_SUITE_HOME?.trim();
+  const hubHome = env.AGENTHUB_HOME?.trim();
+  const variable = suiteHome ? "AGENT_SUITE_HOME" : "AGENTHUB_HOME";
+  const selectedHome = suiteHome || hubHome;
+  if (selectedHome && !isAbsolute(selectedHome)) {
+    return { home, paths, legacyPaths, redirects, refusals, roots, suiteReceiptRefusal: {
+      code: "relative-override", variable, reason: `${variable} is relative; unset it or supply an absolute directory`,
+    } };
+  }
+  const suiteRoot = suiteHome || join(hubHome || join(home, ".agenthub"), "suite");
+  return { home, paths, legacyPaths, redirects, refusals, roots, suiteReceipts: resolve(suiteRoot, "receipts") };
 }
 
 export interface ResolveSkillRootsOptions extends Omit<ResolveHostPathsOptions, "hosts"> {

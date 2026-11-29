@@ -26,10 +26,12 @@ test("resolves only the verified MCP files under the supplied home by default", 
     jcode: [join(home, ".jcode/mcp.json")],
     opencode: [join(home, ".config/opencode/opencode.json")],
     gemini: [join(home, ".gemini/settings.json")],
+    copilot: [join(home, ".copilot/mcp-config.json")],
     agy: [],
   };
   expect(resolveHostPaths({ env: {}, home })).toEqual({
     home,
+    suiteReceipts: join(home, ".agenthub/suite/receipts"),
     paths: expected,
     legacyPaths: expected,
     redirects: [],
@@ -123,7 +125,7 @@ test.each(["codex-accounts/example/home", "codex-runtime-home/home"])(
       { target: "codex", from: join(codexProfile, "config.toml"), to: join(home, ".codex/config.toml"), reason: "Orca re-syncs this managed file from the personal source" },
     ]);
     expect(resolveHostPaths({ env, home, hosts, redirectManagedProfiles: false })).toEqual({
-      home, paths: legacyPaths, legacyPaths, redirects: [], refusals: [],
+      home, suiteReceipts: join(home, ".agenthub/suite/receipts"), paths: legacyPaths, legacyPaths, redirects: [], refusals: [],
       roots: {
         claude: { current: [claudeAlias], legacy: [claudeAlias] },
         codex: { current: [codexProfile], legacy: [codexProfile] },
@@ -161,4 +163,29 @@ test.each([
   const blank = resolveHostPaths({ home, env: { [variable]: " \t " } });
   expect(blank.paths[host]).toEqual(resolveHostPaths({ home, env: {} }).paths[host]);
   expect(blank.refusals).toEqual([]);
+});
+
+test("Copilot uses an absolute literal override and falls back for an empty value", () => {
+  const home = scratch();
+  const override = join(home, "copilot override");
+  const options = { home, hosts: ["copilot"] as const };
+  expect(resolveHostPaths({ ...options, env: { COPILOT_HOME: override } }).paths.copilot)
+    .toEqual([join(override, "mcp-config.json")]);
+  expect(resolveHostPaths({ ...options, env: { COPILOT_HOME: "" } }).paths.copilot)
+    .toEqual([join(home, ".copilot/mcp-config.json")]);
+  const relative = resolveHostPaths({ ...options, env: { COPILOT_HOME: "relative" } });
+  expect(relative.paths.copilot).toBeUndefined();
+  expect(relative.refusals[0]).toMatchObject({ code: "relative-override", variable: "COPILOT_HOME" });
+});
+
+test("suite receipt lookup uses the trimmed suite override, then the hub override, then home", () => {
+  const home = scratch();
+  const suite = join(home, "custom-suite");
+  const hub = join(home, "custom-hub");
+  const options = { home, hosts: ["copilot"] as const };
+  expect(resolveHostPaths({ ...options, env: { AGENT_SUITE_HOME: ` ${suite} `, AGENTHUB_HOME: hub } }).suiteReceipts)
+    .toBe(join(suite, "receipts"));
+  expect(resolveHostPaths({ ...options, env: { AGENT_SUITE_HOME: " ", AGENTHUB_HOME: ` ${hub} ` } }).suiteReceipts)
+    .toBe(join(hub, "suite/receipts"));
+  expect(resolveHostPaths({ ...options, env: {} }).suiteReceipts).toBe(join(home, ".agenthub/suite/receipts"));
 });

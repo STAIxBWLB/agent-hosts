@@ -22,6 +22,7 @@ export interface ReceiptTarget {
 
 export interface Receipt extends ReceiptTarget {
   version: 1;
+  owner?: string;
   intent: string;
   before: ConfigImage;
   after: ConfigImage;
@@ -38,6 +39,10 @@ export function receiptPath(directory: string, target: ReceiptTarget): string {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const isDigest = (value: unknown): value is string => typeof value === "string" && hashPattern.test(value);
+
+export function isReceiptOwner(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && !/[\p{Cc}\p{Cf}]/u.test(value) && Buffer.byteLength(value) <= 256;
+}
 
 export function isConfigImage(value: unknown): value is ConfigImage {
   if (!isRecord(value) || typeof value.mode !== "number" || !Number.isInteger(value.mode)
@@ -66,7 +71,8 @@ export function readReceipt(path: string, target: ReceiptTarget): { image: Confi
     throw new EntryRefusal("invalid-receipt", `${path}: invalid or unsupported receipt; inspect or restore the original receipt before retrying`, { file: path });
   };
   if (!isRecord(value) || value.version !== 1 || value.host !== target.host || value.file !== target.file
-    || value.name !== target.name || !isDigest(value.intent) || !isConfigImage(value.before) || !isConfigImage(value.after)) return refuse();
+    || value.name !== target.name || (value.owner !== undefined && !isReceiptOwner(value.owner))
+    || !isDigest(value.intent) || !isConfigImage(value.before) || !isConfigImage(value.after)) return refuse();
   const pending = value.pending;
   if (pending !== undefined && (!isRecord(pending) || (pending.kind !== "apply" && pending.kind !== "undo")
     || !isDigest(pending.start) || !isDigest(pending.result)

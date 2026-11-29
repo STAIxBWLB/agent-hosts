@@ -1,8 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { applyEntry, EntryRefusal, planEntry, readEntryReceipt, realPath, REFUSAL_CODES, resolveHostPaths, SETUP_CONFIG_BYTES, undoEntry, UNDO_NOOP_CODES, type RefusalCode } from "@staix/agent-hosts";
+
+import { receiptPath } from "../src/receipt.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -332,4 +334,60 @@ test("JSON undo removes a package-created empty container and keeps later root f
   writeFileSync(file, '{"original":true,"mcpServers":{"managed":{"command":"fixture"}},"later":true}');
   expect(undoEntry({ ...target, receiptDir }).change).toBe("removed");
   expect(readFileSync(file, "utf8")).toBe('{"original":true,"later":true}');
+});
+
+test("apply rechecks suite ownership acquired after preview in a separate receipt directory", () => {
+  const { file, receiptDir, target } = fixture();
+  const suiteReceipts = target.paths.suiteReceipts!;
+  const pending = planEntry({ ...target, owner: "ares", entry: { command: "old-launcher" } });
+  const suitePlan = planEntry({ ...target, owner: "asuite", entry: { command: "asuite" } });
+  const suiteResult = applyEntry(suitePlan, { receiptDir: suiteReceipts });
+  const before = readFileSync(file);
+  const receiptBefore = readFileSync(suiteResult.receipt);
+
+  expect(() => applyEntry(pending, { receiptDir })).toThrow(expect.objectContaining({ code: "suite-managed" }));
+  expect(readFileSync(file)).toEqual(before);
+  expect(readFileSync(suiteResult.receipt)).toEqual(receiptBefore);
+  expect(existsSync(receiptDir)).toBe(false);
+  expect(existsSync(file + ".agent-hosts.lock")).toBe(false);
+});
+
+test.each(["AGENT_SUITE_HOME", "AGENTHUB_HOME"])("preview refuses a relative %s", (variable) => {
+  const { target } = fixture();
+  const paths = resolveHostPaths({ home: target.paths.home, env: { [variable]: " relative " }, hosts: [target.host] });
+  const plan = planEntry({ ...target, paths, entry: { command: "fixture" } });
+  expect(plan).toMatchObject({ change: "refused", code: "relative-override", reason: expect.stringContaining(variable) });
+});
+
+test("preview refuses an unreadable suite receipt and does not follow receipt symlinks", () => {
+  const { file, target } = fixture();
+  const selection = { host: target.host, name: target.name, file };
+  const receipt = receiptPath(target.paths.suiteReceipts!, selection);
+  const linked = join(target.paths.home, "outside-receipt");
+  writeFileSync(linked, "{}");
+  mkdirSync(dirname(receipt), { recursive: true });
+  symlinkSync(linked, receipt);
+  expect(planEntry({ ...target, entry: { command: "fixture" } }))
+    .toMatchObject({ change: "refused", code: "invalid-receipt", file });
+  expect(readFileSync(linked, "utf8")).toBe("{}");
+  expect(existsSync(file)).toBe(false);
+});
+
+test.each([null, "", 42, "has\ncontrol", "x".repeat(257)])("rejects malformed receipt owner %j", (owner) => {
+  const { target } = fixture();
+  const receiptDir = target.paths.suiteReceipts!;
+  const plan = planEntry({ ...target, owner: "asuite", entry: { command: "fixture" } });
+  const result = applyEntry(plan, { receiptDir });
+  const receipt = JSON.parse(readFileSync(result.receipt, "utf8"));
+  writeFileSync(result.receipt, JSON.stringify({ ...receipt, owner }));
+  expect(planEntry({ ...target, entry: { command: "other" } }))
+    .toMatchObject({ change: "refused", code: "invalid-receipt" });
+});
+
+test("owner changes leave the entry intent digest unchanged", () => {
+  const { target } = fixture();
+  const options = { ...target, entry: { command: "fixture" } };
+  const legacy = planEntry(options);
+  const suite = planEntry({ ...options, owner: "asuite" });
+  expect(suite).toMatchObject({ change: "add", owner: "asuite", intent: "intent" in legacy ? legacy.intent : undefined });
 });
