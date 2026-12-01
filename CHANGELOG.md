@@ -10,7 +10,8 @@ During 0.x, a breaking API change, receipt format change, or host path change is
 
 ### Consumer behavior changes
 
-- Undo refuses suite-managed entries with `suite-managed` unless the caller supplies `owner: "asuite"`. A refusal leaves the configuration and caller receipt untouched.
+- When a caller receipt exists, undo refuses suite-managed entries with `suite-managed`. The suite's own undo must supply `owner: "asuite"`.
+- With a caller receipt, undo also refuses relative `AGENT_SUITE_HOME` or `AGENTHUB_HOME` values with `relative-override`, and unreadable or linked suite receipts with `invalid-receipt`. These refusals leave the configuration and caller receipt untouched.
 
 ## 0.5.1
 

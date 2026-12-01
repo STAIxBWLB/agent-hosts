@@ -352,11 +352,27 @@ test("apply rechecks suite ownership acquired after preview in a separate receip
   expect(existsSync(file + ".agent-hosts.lock")).toBe(false);
 });
 
+test("undo without a caller receipt leaves a suite-owned entry untouched", () => {
+  const { file, receiptDir, target } = fixture();
+  const plan = planEntry({ ...target, owner: "asuite", entry: { command: "fixture" } });
+  const applied = applyEntry(plan, { receiptDir: target.paths.suiteReceipts! });
+  const config = readFileSync(file);
+  const suiteReceipt = readFileSync(applied.receipt);
+
+  expect(undoEntry({ ...target, receiptDir })).toMatchObject({ change: "unchanged", code: "no-receipt" });
+  expect(readFileSync(file)).toEqual(config);
+  expect(readFileSync(applied.receipt)).toEqual(suiteReceipt);
+  expect(existsSync(receiptDir)).toBe(false);
+  expect(existsSync(file + ".agent-hosts.lock")).toBe(false);
+});
+
 test.each(["AGENT_SUITE_HOME", "AGENTHUB_HOME"])("preview and undo refuse a relative %s", (variable) => {
   const { target, receiptDir } = fixture();
   const paths = resolveHostPaths({ home: target.paths.home, env: { [variable]: " relative " }, hosts: [target.host] });
   const plan = planEntry({ ...target, paths, entry: { command: "fixture" } });
   expect(plan).toMatchObject({ change: "refused", code: "relative-override", reason: expect.stringContaining(variable) });
+  expect(undoEntry({ ...target, paths, receiptDir })).toMatchObject({ change: "unchanged", code: "no-receipt" });
+  applyEntry(planEntry({ ...target, entry: { command: "fixture" } }), { receiptDir });
   expect(() => undoEntry({ ...target, paths, receiptDir })).toThrow(expect.objectContaining({
     code: "relative-override", reason: expect.stringContaining(variable),
   }));
@@ -387,6 +403,8 @@ test.each(["malformed", "linked"])("undo refuses a %s suite receipt without writ
   const config = readFileSync(file);
   const receipt = readFileSync(applied.receipt);
   const suiteReceipt = readFileSync(suiteFile);
+  const unusedReceiptDir = join(target.paths.home, "unused-receipts");
+  expect(undoEntry({ ...target, receiptDir: unusedReceiptDir })).toMatchObject({ change: "unchanged", code: "no-receipt" });
   expect(() => undoEntry({ ...target, receiptDir })).toThrow(
     expect.objectContaining({ code: "invalid-receipt", file }),
   );

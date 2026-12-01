@@ -347,12 +347,12 @@ function undoTarget(options: EntryTarget & { receiptDir: string; owner?: string 
   if (owner !== undefined && !isReceiptOwner(owner)) {
     throw new EntryRefusal("invalid-entry", "provide a nonempty receipt owner of up to 256 bytes without control characters");
   }
-  const { suiteReceipts, suiteReceiptRefusal } = options.paths;
-  if (suiteReceiptRefusal) throw new EntryRefusal(suiteReceiptRefusal.code, suiteReceiptRefusal.reason, { file });
-  assertSuiteOwnership(selection, suiteReceipts, owner);
   const first = findPackageReceipt(receiptDir, selection, legacyPaths);
   const noReceipt = { ...result(selection, first.path, "unchanged"), code: "no-receipt" } as const;
   if (!first.receipt && !readLegacyReceipt(receiptDir, selection, legacyPaths)) return noReceipt;
+  const { suiteReceipts, suiteReceiptRefusal } = options.paths;
+  if (suiteReceiptRefusal) throw new EntryRefusal(suiteReceiptRefusal.code, suiteReceiptRefusal.reason, { file });
+  assertSuiteOwnership(selection, suiteReceipts, owner);
   return withConfigLock(file, () => {
     assertSuiteOwnership(selection, suiteReceipts, owner);
     let { path, image, receipt } = findPackageReceipt(receiptDir, selection, legacyPaths);
