@@ -7,6 +7,7 @@ During 0.x, a breaking API change, receipt format change, or host path change is
 ### Patch changes
 
 - Clarified the fixture divergence table for Kimi MCP paths. Runtime behavior is unchanged.
+- Added a regression test confirming that Kimi MCP and skill paths keep their absolute override under `env.HOME` when the supplied home differs.
 
 ## 0.5.0
 
