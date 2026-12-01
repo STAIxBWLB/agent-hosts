@@ -326,7 +326,7 @@ function appliedResult(selection: ReceiptTarget, path: string, change: Change, i
   return { ...result(selection, path, change, intent), ...(legacy ? { legacy: true, supersedes: legacy.path } : {}) };
 }
 
-export function undoEntry(options: EntryTarget & { receiptDir: string }): EntryResult {
+export function undoEntry(options: EntryTarget & { receiptDir: string; owner?: string }): EntryResult {
   const file = options.paths.paths[options.host]?.[0];
   return withRefusals(file ?? options.host, () => undoTarget(options), file);
 }
@@ -339,15 +339,22 @@ function withRefusals<T>(context: string, operation: () => T, file?: string): T 
   }
 }
 
-function undoTarget(options: EntryTarget & { receiptDir: string }): EntryResult {
+function undoTarget(options: EntryTarget & { receiptDir: string; owner?: string }): EntryResult {
   const selection = target(options);
   const { file } = selection;
   const legacyPaths = options.paths.legacyPaths[selection.host];
-  const { receiptDir } = options;
+  const { receiptDir, owner } = options;
+  if (owner !== undefined && !isReceiptOwner(owner)) {
+    throw new EntryRefusal("invalid-entry", "provide a nonempty receipt owner of up to 256 bytes without control characters");
+  }
   const first = findPackageReceipt(receiptDir, selection, legacyPaths);
   const noReceipt = { ...result(selection, first.path, "unchanged"), code: "no-receipt" } as const;
   if (!first.receipt && !readLegacyReceipt(receiptDir, selection, legacyPaths)) return noReceipt;
+  const { suiteReceipts, suiteReceiptRefusal } = options.paths;
+  if (suiteReceiptRefusal) throw new EntryRefusal(suiteReceiptRefusal.code, suiteReceiptRefusal.reason, { file });
+  assertSuiteOwnership(selection, suiteReceipts, owner);
   return withConfigLock(file, () => {
+    assertSuiteOwnership(selection, suiteReceipts, owner);
     let { path, image, receipt } = findPackageReceipt(receiptDir, selection, legacyPaths);
     if (!receipt) {
       const legacy = readLegacyReceipt(receiptDir, selection, legacyPaths);

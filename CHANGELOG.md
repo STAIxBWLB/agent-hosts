@@ -2,6 +2,17 @@
 
 During 0.x, a breaking API change, receipt format change, or host path change is a minor release. A new host or scope widens a closed union and also requires a minor with a changelog note. Other changes are patches. Version 1.0.0 follows the vault-mem, agent-research, and agent-mem migrations. A host definition change also requires an exact pin update in each consumer.
 
+## 0.6.0
+
+### Minor changes
+
+- `undoEntry` accepts an optional receipt owner.
+
+### Consumer behavior changes
+
+- When a caller receipt exists, undo refuses suite-managed entries with `suite-managed`. The suite's own undo must supply `owner: "asuite"`.
+- With a caller receipt, undo also refuses relative `AGENT_SUITE_HOME` or `AGENTHUB_HOME` values with `relative-override`, and unreadable or linked suite receipts with `invalid-receipt`. These refusals leave the configuration and caller receipt untouched.
+
 ## 0.5.1
 
 ### Patch changes
