@@ -1,10 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { applyEntry, EntryRefusal, planEntry, readEntryReceipt, realPath, REFUSAL_CODES, resolveHostPaths, SETUP_CONFIG_BYTES, undoEntry, UNDO_NOOP_CODES, type RefusalCode } from "@staix/agent-hosts";
 
-import { receiptPath } from "../src/receipt.ts";
+import legacyKimi from "../fixtures/receipts/vault-mem/v1.json";
+import { imageDigest, receiptPath, type Receipt } from "../src/receipt.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -363,6 +365,59 @@ test("undo without a caller receipt leaves a suite-owned entry untouched", () =>
   expect(readFileSync(file)).toEqual(config);
   expect(readFileSync(applied.receipt)).toEqual(suiteReceipt);
   expect(existsSync(receiptDir)).toBe(false);
+  expect(existsSync(file + ".agent-hosts.lock")).toBe(false);
+});
+
+test("suite ownership blocks undo with only a legacy caller receipt", () => {
+  const { file, receiptDir, target } = fixture();
+  const legacyTarget = { ...target, name: legacyKimi.name };
+  const installed = {
+    ...legacyKimi.receipt.installed,
+    command: legacyKimi.receipt.installed.command.replace("$FIXTURE", target.paths.home),
+  };
+  const suite = applyEntry(planEntry({ ...legacyTarget, owner: "asuite", entry: installed }), {
+    receiptDir: target.paths.suiteReceipts!,
+  });
+  const digest = createHash("sha256").update(file).digest("hex").slice(0, 16);
+  const callerReceipt = join(receiptDir, `kimi-${digest}.json`);
+  mkdirSync(receiptDir);
+  writeFileSync(callerReceipt, JSON.stringify({ ...legacyKimi.receipt, file, installed }));
+  expect(readEntryReceipt({ ...legacyTarget, receiptDir })?.legacy).toBe(true);
+
+  const config = readFileSync(file);
+  const caller = readFileSync(callerReceipt);
+  const suiteBytes = readFileSync(suite.receipt);
+  assertRefusal(() => undoEntry({ ...legacyTarget, receiptDir }), "suite-managed", "asuite sync");
+  expect(readFileSync(file)).toEqual(config);
+  expect(readFileSync(callerReceipt)).toEqual(caller);
+  expect(readFileSync(suite.receipt)).toEqual(suiteBytes);
+  expect(existsSync(file + ".agent-hosts.lock")).toBe(false);
+});
+
+test("suite ownership blocks undo before pending apply recovery", () => {
+  const { file, receiptDir, target } = fixture();
+  const suite = applyEntry(planEntry({ ...target, owner: "asuite", entry: { command: "suite" } }), {
+    receiptDir: target.paths.suiteReceipts!,
+  });
+  const staged = planEntry({ ...target, owner: "asuite", entry: { command: "pending" } });
+  if (staged.change !== "replace") throw new Error("expected a pending replacement");
+  const { host, name, intent, before, after } = staged;
+  const journal: Receipt = {
+    version: 1, host, file, name, intent, before, after,
+    pending: { kind: "apply", start: imageDigest(before), result: imageDigest(after) },
+  };
+  const callerReceipt = receiptPath(receiptDir, { host, file, name });
+  mkdirSync(receiptDir);
+  writeFileSync(callerReceipt, JSON.stringify(journal));
+  expect(readEntryReceipt({ ...target, receiptDir })?.pending).toEqual(journal.pending);
+
+  const config = readFileSync(file);
+  const caller = readFileSync(callerReceipt);
+  const suiteBytes = readFileSync(suite.receipt);
+  assertRefusal(() => undoEntry({ ...target, receiptDir }), "suite-managed", "asuite sync");
+  expect(readFileSync(file)).toEqual(config);
+  expect(readFileSync(callerReceipt)).toEqual(caller);
+  expect(readFileSync(suite.receipt)).toEqual(suiteBytes);
   expect(existsSync(file + ".agent-hosts.lock")).toBe(false);
 });
 
