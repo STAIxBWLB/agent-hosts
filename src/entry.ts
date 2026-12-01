@@ -147,6 +147,12 @@ function assertHostEdit(selection: ReceiptTarget, entry: PlanEntryOptions["entry
   }
 }
 
+function assertReceiptOwner(owner: string | undefined): void {
+  if (owner !== undefined && !isReceiptOwner(owner)) {
+    throw new EntryRefusal("invalid-entry", "provide a nonempty receipt owner of up to 256 bytes without control characters");
+  }
+}
+
 function makePlan(
   selection: ReceiptTarget,
   requested: PlanEntryOptions["entry"],
@@ -156,9 +162,7 @@ function makePlan(
   owner?: string,
   suiteReceipts?: string,
 ): PlannedEntry {
-  if (owner !== undefined && !isReceiptOwner(owner)) {
-    throw new EntryRefusal("invalid-entry", "provide a nonempty receipt owner of up to 256 bytes without control characters");
-  }
+  assertReceiptOwner(owner);
   assertHostEdit(selection, requested, opencodeRoutes);
   return editConfig(selection.file, () => {
     const encoded = JSON.stringify(requested);
@@ -195,6 +199,14 @@ function assertSuiteOwnership(selection: ReceiptTarget, directory: string | unde
   }
 }
 
+function assertSuiteReceiptAccess(selection: ReceiptTarget, paths: HostPaths, owner: string | undefined): void {
+  const { suiteReceipts, suiteReceiptRefusal } = paths;
+  if (suiteReceiptRefusal) {
+    throw new EntryRefusal(suiteReceiptRefusal.code, suiteReceiptRefusal.reason, { file: selection.file });
+  }
+  assertSuiteOwnership(selection, suiteReceipts, owner);
+}
+
 export function planEntry(options: PlanEntryOptions): EntryPlan {
   let file: string | undefined;
   try {
@@ -204,10 +216,8 @@ export function planEntry(options: PlanEntryOptions): EntryPlan {
       ? options.paths.refusals.flatMap((item) => item.host === "opencode" && item.code === "opencode-config-route" && item.variable ? [item.variable] : [])
       : undefined;
     const legacyPaths = [...options.paths.legacyPaths[selection.host] ?? []];
-    const { suiteReceipts, suiteReceiptRefusal } = options.paths;
-    if (suiteReceiptRefusal) throw new EntryRefusal(suiteReceiptRefusal.code, suiteReceiptRefusal.reason, { file });
-    assertSuiteOwnership(selection, suiteReceipts, options.owner);
-    return makePlan(selection, options.entry, readImage(file, SETUP_CONFIG_BYTES), routes, legacyPaths, options.owner, suiteReceipts);
+    assertSuiteReceiptAccess(selection, options.paths, options.owner);
+    return makePlan(selection, options.entry, readImage(file, SETUP_CONFIG_BYTES), routes, legacyPaths, options.owner, options.paths.suiteReceipts);
   } catch (error) {
     const refusal = asEntryRefusal(error, file ?? options.host, file);
     return { change: "refused", code: refusal.code, reason: refusal.reason, ...(refusal.file ? { file: refusal.file } : {}) };
@@ -344,15 +354,12 @@ function undoTarget(options: EntryTarget & { receiptDir: string; owner?: string 
   const { file } = selection;
   const legacyPaths = options.paths.legacyPaths[selection.host];
   const { receiptDir, owner } = options;
-  if (owner !== undefined && !isReceiptOwner(owner)) {
-    throw new EntryRefusal("invalid-entry", "provide a nonempty receipt owner of up to 256 bytes without control characters");
-  }
+  assertReceiptOwner(owner);
   const first = findPackageReceipt(receiptDir, selection, legacyPaths);
   const noReceipt = { ...result(selection, first.path, "unchanged"), code: "no-receipt" } as const;
   if (!first.receipt && !readLegacyReceipt(receiptDir, selection, legacyPaths)) return noReceipt;
-  const { suiteReceipts, suiteReceiptRefusal } = options.paths;
-  if (suiteReceiptRefusal) throw new EntryRefusal(suiteReceiptRefusal.code, suiteReceiptRefusal.reason, { file });
-  assertSuiteOwnership(selection, suiteReceipts, owner);
+  const { suiteReceipts } = options.paths;
+  assertSuiteReceiptAccess(selection, options.paths, owner);
   return withConfigLock(file, () => {
     assertSuiteOwnership(selection, suiteReceipts, owner);
     let { path, image, receipt } = findPackageReceipt(receiptDir, selection, legacyPaths);
