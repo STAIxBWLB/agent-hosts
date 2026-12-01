@@ -165,45 +165,51 @@ export interface SkillRoots {
   refusals: HostRefusal[];
 }
 
-/** Select one verified installation root per host without writing to disk. */
+/** Select verified installation roots for the requested scopes without writing to disk. */
 export function resolveSkillRoots(options: ResolveSkillRootsOptions): SkillRoots {
-  const { env, scopes = ["user"], redirectManagedProfiles = true } = options;
+  const { env, workspaceRoot, scopes = ["user"], redirectManagedProfiles = true } = options;
   const home = canonical(options.home);
   const result: SkillRoots = { roots: {}, redirects: [], refusals: [] };
   for (const id of new Set(options.hosts ?? (Object.keys(SKILL_HOSTS) as SkillHostId[]))) {
     if (!Object.hasOwn(SKILL_HOSTS, id)) continue;
     const host = id as SkillHostId;
     const definition: HostSkillDefinition = SKILL_HOSTS[host];
-    if (!scopes.includes("user")) {
-      result.roots[host] = [];
+    const project = scopes.includes("project") ? definition.project : undefined;
+    if (project && !workspaceRoot) {
+      result.refusals.push({ host, code: "invalid-target", reason: `${host}: supply workspaceRoot to resolve the project skill root` });
       continue;
     }
-    const preferred = definition.preferredOverride;
-    const override = preferred && env[preferred.key] ? preferred : definition.override;
-    if (env[override.key]?.includes(String.fromCharCode(0))) {
-      result.refusals.push({
-        host, variable: override.key, code: "invalid-skill-override",
-        reason: `${override.key} contains a NUL character; supply an absolute directory or unset the override`,
-      });
-      continue;
+
+    const roots: string[] = [];
+    if (scopes.includes("user")) {
+      const preferred = definition.preferredOverride;
+      const usePreferred = preferred && env[preferred.key];
+      const override = usePreferred ? preferred : definition.override;
+      if (override && env[override.key]?.includes(String.fromCharCode(0))) {
+        result.refusals.push({
+          host, variable: override.key, code: "invalid-skill-override",
+          reason: `${override.key} contains a NUL character; supply an absolute directory or unset the override`,
+        });
+        continue;
+      }
+      const root = override ? configRoot(override, env, home) : home;
+      if (typeof root !== "string") {
+        result.refusals.push({ host, ...root });
+        continue;
+      }
+      const from = join(root, usePreferred ? "skills" : definition.path);
+      const personal = join(home, definition.override?.directory ?? "", definition.path);
+      const orcaRoot = env.ORCA_USER_DATA_PATH?.trim() || join(home, "Library", "Application Support", "orca");
+      if (redirectManagedProfiles && definition.managedProfile && from !== personal
+        && orcaHome(root, definition.managedProfile, orcaRoot)) {
+        roots.push(personal);
+        result.redirects.push({ target: host, from, to: personal, reason: "The managed profile uses the personal skill root" });
+      } else {
+        roots.push(from);
+      }
     }
-    const root = configRoot(override, env, home);
-    if (typeof root !== "string") {
-      result.refusals.push({ host, ...root });
-      continue;
-    }
-    const from = join(root, override === preferred ? "skills" : definition.path);
-    const personal = join(home, definition.override.directory, definition.path);
-    const orcaRoot = env.ORCA_USER_DATA_PATH?.trim() || join(home, "Library", "Application Support", "orca");
-    if (redirectManagedProfiles && definition.managedProfile && from !== personal
-      && orcaHome(root, definition.managedProfile, orcaRoot)) {
-      result.roots[host] = [personal];
-      result.redirects.push({
-        target: host, from, to: personal, reason: "The managed profile uses the personal skill root",
-      });
-      continue;
-    }
-    result.roots[host] = [from];
+    if (project && workspaceRoot) roots.push(join(workspaceRoot, project));
+    result.roots[host] = roots;
   }
   return result;
 }

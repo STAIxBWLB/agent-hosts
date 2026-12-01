@@ -27,6 +27,7 @@ test("resolves installed user roots and their overrides; omits unverified hosts"
   const expected = {
     claude: ".claude/skills", codex: ".codex/skills", pi: ".pi/agent/skills", qwen: ".qwen/skills",
     opencode: ".config/opencode/skills", gemini: ".gemini/skills",
+    kimi: ".kimi-code/skills", jcode: ".jcode/skills", agy: ".gemini/antigravity-cli/skills",
   };
   expect(Object.keys(expected)).toEqual(Object.keys(SKILL_HOSTS));
   expect(resolveSkillRoots({ home: scratch, env: {} }).roots).toEqual(
@@ -41,10 +42,11 @@ test("resolves installed user roots and their overrides; omits unverified hosts"
     claude: [join(override, "skills")], codex: [join(override, "skills")],
     pi: [join(override, "skills")], qwen: [join(override, "skills")], opencode: [join(override, "skills")],
     gemini: [join(override, ".gemini/skills")],
+    kimi: [join(scratch, expected.kimi)], jcode: [join(scratch, expected.jcode)], agy: [join(scratch, expected.agy)],
   });
   expect(resolveSkillRoots({ home: scratch, env: { XDG_CONFIG_HOME: env.XDG_CONFIG_HOME }, hosts: ["opencode"] }).roots)
     .toEqual({ opencode: [join(env.XDG_CONFIG_HOME, "opencode/skills")] });
-  expect(resolveSkillRoots({ home: scratch, env: {}, hosts: ["agy", "codex"], scopes: ["project"] }).roots)
+  expect(resolveSkillRoots({ home: scratch, env: {}, hosts: ["copilot", "codex"], scopes: ["project"] }).roots)
     .toEqual({ codex: [] });
   const invalid = resolveSkillRoots({
     home: scratch, env: { ...env, OPENCODE_CONFIG_DIR: "relative", CODEX_HOME: String.fromCharCode(0) },
@@ -54,6 +56,57 @@ test("resolves installed user roots and their overrides; omits unverified hosts"
     expect.objectContaining({ host: "opencode", code: "relative-override" }),
   ]);
   expect(invalid.roots.opencode).toBeUndefined();
+});
+
+test("validates Kimi and Jcode skill home overrides independently of MCP", () => {
+  const input = { home: scratch, hosts: ["kimi", "jcode"] as const };
+  const kimi = join(scratch, "kimi-home");
+  const jcode = join(scratch, "jcode-home");
+  expect(resolveSkillRoots({ ...input, env: { KIMI_CODE_HOME: kimi, JCODE_HOME: jcode } }).roots)
+    .toEqual({ kimi: [join(kimi, "skills")], jcode: [join(jcode, "skills")] });
+  expect(resolveSkillRoots({ ...input, env: { KIMI_CODE_HOME: "", JCODE_HOME: "" } }))
+    .toMatchObject({
+      roots: { kimi: [join(scratch, ".kimi-code/skills")] },
+      refusals: [expect.objectContaining({ host: "jcode", variable: "JCODE_HOME", code: "empty-override" })],
+    });
+  for (const value of [` ${kimi} `, "relative"]) {
+    const { roots, refusals } = resolveSkillRoots({ ...input, env: { KIMI_CODE_HOME: value } });
+    expect(roots.kimi).toBeUndefined();
+    expect(refusals).toEqual([expect.objectContaining({ host: "kimi", variable: "KIMI_CODE_HOME", code: "relative-override" })]);
+  }
+});
+
+test("Antigravity resolves its user skill root beneath the injected home", () => {
+  const override = join(scratch, "alternate");
+  const env = {
+    HOME: override, GEMINI_CLI_HOME: override, ANTIGRAVITY_HOME: override,
+    AGY_HOME: override, GEMINI_HOME: override, XDG_CONFIG_HOME: override,
+  };
+  expect(resolveSkillRoots({ home: scratch, env, hosts: ["agy"] })).toEqual({
+    roots: { agy: [join(scratch, ".gemini/antigravity-cli/skills")] }, redirects: [], refusals: [],
+  });
+});
+
+test("project skill roots follow user roots and require an explicit workspace", () => {
+  const workspaceRoot = join(scratch, "workspace");
+  const input = { home: scratch, workspaceRoot, env: {}, hosts: ["kimi", "jcode", "agy", "codex"] as const };
+  const projectRoots = {
+    kimi: [join(workspaceRoot, ".kimi-code/skills")],
+    jcode: [join(workspaceRoot, ".jcode/skills")],
+    agy: [join(workspaceRoot, ".agents/skills")],
+    codex: [],
+  };
+  expect(resolveSkillRoots({ ...input, scopes: ["project"] }).roots).toEqual(projectRoots);
+  expect(resolveSkillRoots({ ...input, scopes: ["project", "user"] }).roots).toEqual({
+    kimi: [join(scratch, ".kimi-code/skills"), ...projectRoots.kimi],
+    jcode: [join(scratch, ".jcode/skills"), ...projectRoots.jcode],
+    agy: [join(scratch, ".gemini/antigravity-cli/skills"), ...projectRoots.agy],
+    codex: [join(scratch, ".codex/skills")],
+  });
+  const missing = resolveSkillRoots({ ...input, workspaceRoot: undefined, scopes: ["project"] });
+  expect(missing.roots).toEqual({ codex: [] });
+  expect(missing.refusals).toEqual(["kimi", "jcode", "agy"].map((host) =>
+    expect.objectContaining({ host, code: "invalid-target", reason: expect.stringContaining("workspaceRoot") })));
 });
 
 test("redirects the managed Codex and Claude profiles in the same way as MCP", () => {

@@ -2,6 +2,16 @@
 
 During 0.x, a breaking API change, receipt format change, or host path change is a minor release. A new host or scope widens a closed union and also requires a minor with a changelog note. Other changes are patches. Version 1.0.0 follows the vault-mem, agent-research, and agent-mem migrations. A host definition change also requires an exact pin update in each consumer.
 
+## Unreleased
+
+### Minor changes
+
+- `SkillHostId` gains `agy`, `kimi`, and `jcode` with verified user and project skill roots. Pass an explicit `workspaceRoot` when requesting project roots.
+
+### Consumer behavior changes
+
+- `HostSkillDefinition.override` is now optional. Check for an override before reading its fields. For a generic `SKILL_HOSTS[id]` lookup, narrow with `"override" in definition` before reading `definition.override`.
+
 ## 0.4.0
 
 ### Minor changes
