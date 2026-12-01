@@ -21,6 +21,7 @@ interface Family {
     afterApply?: Snapshot;
     afterUndo?: Snapshot;
     suiteReceipt?: string;
+    suiteReceiptAfterApply?: string;
     suiteReceipts?: string;
     links?: Record<string, string>;
     directoryLinks?: Record<string, string>;
@@ -111,7 +112,20 @@ for (const filename of readdirSync(join(fixtures, "v1")).filter((file) => file.e
       if (existsSync(receiptFile)) {
         expect(readEntryReceipt({ ...target, receiptDir })?.owner).toBe(item.owner);
       }
-      undoEntry({ ...target, receiptDir });
+      if (item.suiteReceiptAfterApply) {
+        const suiteFile = receiptPath(paths.suiteReceipts!, selection);
+        const suite = packageReceipt(item.suiteReceiptAfterApply, selection);
+        const suiteBytes = JSON.stringify(suite);
+        write(suiteFile, suiteBytes, 0o600);
+        const toolBytes = readFileSync(receiptFile, "utf8");
+        expect(() => undoEntry({ ...target, receiptDir })).toThrow(expect.objectContaining({
+          code: "suite-managed", reason: expect.stringContaining("asuite sync"),
+        }));
+        assertSnapshot(item.afterApply!);
+        expect(readFileSync(receiptFile, "utf8")).toBe(toolBytes);
+        expect(readFileSync(suiteFile, "utf8")).toBe(suiteBytes);
+      }
+      undoEntry({ ...target, receiptDir, owner: item.suiteReceiptAfterApply ? "asuite" : item.owner });
       assertSnapshot(item.afterUndo!);
       expect(existsSync(receiptFile)).toBe(false);
     });
@@ -136,7 +150,7 @@ for (const kind of ["owner-absent", "owner-present"]) {
     writeReceipt(receiptFile, image, receipt);
     expect(readFileSync(receiptFile, "utf8")).toBe(formatted);
     expect(readEntryReceipt({ ...selection, paths, receiptDir })?.owner).toBe(value.owner);
-    expect(undoEntry({ ...selection, paths, receiptDir }).change).toBe("removed");
+    expect(undoEntry({ ...selection, paths, receiptDir, owner: value.owner }).change).toBe("removed");
     expect(readFileSync(file, "utf8")).toBe(Buffer.from(value.before.bytes!, "base64").toString());
   });
 }
