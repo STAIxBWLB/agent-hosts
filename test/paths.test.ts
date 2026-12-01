@@ -208,6 +208,20 @@ test("Kimi MCP files and skill roots use the same literal absolute override", ()
   }
 });
 
+test("keeps the Kimi override under env.HOME when the supplied home differs", () => {
+  const home = realPath(scratch());
+  const envHome = realPath(scratch());
+  const profile = join(envHome, "profile");
+  const env = { HOME: envHome, KIMI_CODE_HOME: profile, CODEX_HOME: profile };
+
+  const mcp = resolveHostPaths({ env, home, hosts: ["kimi", "codex"] });
+  const skills = resolveSkillRoots({ env, home, hosts: ["kimi"] });
+
+  expect(mcp.paths.kimi).toEqual([join(profile, "mcp.json")]);
+  expect(skills.roots.kimi).toEqual([join(profile, "skills")]);
+  expect(mcp.paths.codex).toEqual([join(home, "profile/config.toml")]);
+});
+
 test("suite receipt lookup uses the trimmed suite override, then the hub override, then home", () => {
   const home = scratch();
   const suite = join(home, "custom-suite");
