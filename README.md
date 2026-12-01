@@ -5,7 +5,7 @@
 Install an exact version after it is published.
 
 ```sh
-bun add --exact @staix/agent-hosts@0.5.0
+bun add --exact @staix/agent-hosts@0.5.1
 ```
 
 ## Supported hosts
