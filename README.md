@@ -14,7 +14,7 @@ bun add --exact @staix/agent-hosts@0.4.0
 | --- | --- | --- | --- |
 | `claude` | user `~/.claude.json` | JSON `mcpServers` | `2.1.332` |
 | `codex` | user `~/.codex/config.toml` | TOML `mcp_servers` | `0.165.0`, `0.172.0` |
-| `kimi` | user `~/.kimi-code/mcp.json` / project `.kimi-code/mcp.json` | JSON `mcpServers` | `2.7.2` |
+| `kimi` | user `~/.kimi-code/mcp.json` / project `.kimi-code/mcp.json` | JSON `mcpServers` | `2.8.1` |
 | `pi` | user `~/.pi/agent/mcp.json` | JSON `mcpServers` | `1.6.0`, `1.6.1` |
 | `qwen` | user `~/.qwen/settings.json` | JSON `mcpServers` | `0.26.1`, `0.27.1` |
 | `jcode` | user `~/.jcode/mcp.json` | JSON `servers` (alias `mcpServers`) | `0.99.1`, `1.0.3` |
@@ -24,6 +24,8 @@ bun add --exact @staix/agent-hosts@0.4.0
 | `agy` | project `.agents/mcp_config.json` | JSON `mcpServers` | `1.5.18` |
 
 `HOSTS` records the file scopes, environment overrides, format, entry fields, and verified versions. `HostDefinition.entry` lists the minimum fields read by the host. Extra fields, including `env`, pass through. `CLAUDE_CONFIG_DIR` moves the Claude file into that directory as `.claude.json`. `QWEN_HOME` expands `~` against the injected home. A set but empty `JCODE_HOME` is refused. OpenCode and Gemini honor absolute `XDG_CONFIG_HOME` and `GEMINI_CLI_HOME` respectively, with an empty value treated as unset. Version evidence is available in [PR #5](https://github.com/STAIxBWLB/agent-hosts/pull/5), the [six-host verification receipt](docs/verification/2026-11-28-host-versions.md), and the [Antigravity 1.5.18 receipt](docs/verification/2026-11-27-agy-1.5.18.md).
+
+Kimi uses `$KIMI_CODE_HOME/mcp.json` for a literal absolute override. An empty or unset value uses `~/.kimi-code/mcp.json`. Values with leading spaces, space-only values, and other relative paths are refused with `relative-override`. See the [Kimi Code 2.8.1 verification receipt](docs/verification/2026-12-01-kimi-2.8.1.md).
 
 Copilot uses an absolute `COPILOT_HOME` and falls back to `~/.copilot` when it is empty or unset. The resolver refuses relative values to avoid routing a write through the current working directory. See the [Copilot 1.0.107 verification receipt](docs/verification/2026-11-29-copilot-1.0.107.md).
 
