@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { HOSTS, realPath, resolveHostPaths } from "@staix/agent-hosts";
+import { HOSTS, realPath, resolveHostPaths, resolveSkillRoots } from "@staix/agent-hosts";
 
 const temporary: string[] = [];
 afterEach(() => {
@@ -153,7 +153,6 @@ test.each([
 test.each([
   ["claude", "CLAUDE_CONFIG_DIR", ".claude.json"],
   ["codex", "CODEX_HOME", "config.toml"],
-  ["kimi", "KIMI_CODE_HOME", "mcp.json"],
   ["pi", "PI_CODING_AGENT_DIR", "mcp.json"],
 ] as const)("trims %s overrides before resolving a nonblank value", (host, variable, filename) => {
   const home = scratch(), absolute = join(home, "custom");
@@ -176,6 +175,37 @@ test("Copilot uses an absolute literal override and falls back for an empty valu
   const relative = resolveHostPaths({ ...options, env: { COPILOT_HOME: "relative" } });
   expect(relative.paths.copilot).toBeUndefined();
   expect(relative.refusals[0]).toMatchObject({ code: "relative-override", variable: "COPILOT_HOME" });
+});
+
+test("Kimi MCP files and skill roots use the same literal absolute override", () => {
+  const home = realPath(scratch());
+  const override = join(home, "kimi config");
+  const options = { home, hosts: ["kimi"] as const };
+
+  for (const [value, directory] of [
+    [override, override],
+    ["", join(home, ".kimi-code")],
+  ] as const) {
+    const input = { ...options, env: { KIMI_CODE_HOME: value } };
+    const mcp = resolveHostPaths(input);
+    const skills = resolveSkillRoots(input);
+    expect(mcp.paths.kimi).toEqual([join(directory, "mcp.json")]);
+    expect(skills.roots.kimi).toEqual([join(directory, "skills")]);
+    expect(mcp.refusals).toEqual([]);
+    expect(skills.refusals).toEqual([]);
+  }
+
+  for (const value of [` ${override} `, "   ", "relative"]) {
+    const input = { ...options, env: { KIMI_CODE_HOME: value } };
+    const mcp = resolveHostPaths(input);
+    const skills = resolveSkillRoots(input);
+    expect(mcp.paths.kimi).toBeUndefined();
+    expect(skills.roots.kimi).toBeUndefined();
+    expect(mcp.refusals).toMatchObject([
+      { host: "kimi", code: "relative-override", variable: "KIMI_CODE_HOME" },
+    ]);
+    expect(skills.refusals).toEqual(mcp.refusals);
+  }
 });
 
 test("suite receipt lookup uses the trimmed suite override, then the hub override, then home", () => {

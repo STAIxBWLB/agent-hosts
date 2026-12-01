@@ -61,12 +61,12 @@ export const HOSTS = {
   kimi: {
     id: "kimi",
     files: [
-      { scope: "user", path: "mcp.json", override: { key: "KIMI_CODE_HOME", rule: "trim-presence", directory: ".kimi-code" } },
+      { scope: "user", path: "mcp.json", override: { key: "KIMI_CODE_HOME", rule: "absolute-only", directory: ".kimi-code" } },
       { scope: "project", path: ".kimi-code/mcp.json" },
     ],
     format: mcpServers,
     entry: stdio,
-    verified: ["2.7.2"],
+    verified: ["2.8.1"],
   },
   pi: {
     id: "pi",

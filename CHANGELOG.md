@@ -11,6 +11,7 @@ During 0.x, a breaking API change, receipt format change, or host path change is
 ### Consumer behavior changes
 
 - `HostSkillDefinition.override` is now optional. Check for an override before reading its fields. For a generic `SKILL_HOSTS[id]` lookup, narrow with `"override" in definition` before reading `definition.override`.
+- Kimi MCP resolution uses `KIMI_CODE_HOME` literally, matching Kimi Code 2.8.1, the newly verified version. Values with leading spaces and space-only values now return `relative-override`. Absolute overrides under `env.HOME` keep their original location even when the supplied `home` differs. An empty value still uses the default home.
 
 ## 0.4.0
 
