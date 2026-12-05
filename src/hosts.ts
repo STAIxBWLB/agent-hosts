@@ -116,6 +116,13 @@ export const HOSTS = {
     entry: { ...stdio, type: "local", tools: "string[]" },
     verified: ["1.0.107"],
   },
+  kiro: {
+    id: "kiro",
+    files: [{ scope: "user", path: "settings/mcp.json", override: { key: "KIRO_HOME", rule: "trim-presence", directory: ".kiro" } }],
+    format: mcpServers,
+    entry: stdio,
+    verified: ["3.7.1"],
+  },
   agy: {
     id: "agy",
     files: [{ scope: "project", path: ".agents/mcp_config.json" }],
