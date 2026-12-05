@@ -27,6 +27,7 @@ test("resolves only the verified MCP files under the supplied home by default", 
     opencode: [join(home, ".config/opencode/opencode.json")],
     gemini: [join(home, ".gemini/settings.json")],
     copilot: [join(home, ".copilot/mcp-config.json")],
+    kiro: [join(home, ".kiro/settings/mcp.json")],
     agy: [],
   };
   expect(resolveHostPaths({ env: {}, home })).toEqual({
@@ -175,6 +176,28 @@ test("Copilot uses an absolute literal override and falls back for an empty valu
   const relative = resolveHostPaths({ ...options, env: { COPILOT_HOME: "relative" } });
   expect(relative.paths.copilot).toBeUndefined();
   expect(relative.refusals[0]).toMatchObject({ code: "relative-override", variable: "COPILOT_HOME" });
+});
+
+test("Kiro trims absolute overrides and defaults for empty or whitespace-only values", () => {
+  const home = scratch();
+  const override = join(home, "kiro override");
+  const options = { home, hosts: ["kiro"] as const };
+  for (const value of [override, `  ${override}  `]) {
+    const result = resolveHostPaths({ ...options, env: { KIRO_HOME: value } });
+    expect(result.paths.kiro).toEqual([join(override, "settings/mcp.json")]);
+    expect(result.refusals).toEqual([]);
+  }
+  for (const value of ["", "  "]) {
+    const result = resolveHostPaths({ ...options, env: { KIRO_HOME: value } });
+    expect(result.paths.kiro).toEqual([join(home, ".kiro/settings/mcp.json")]);
+    expect(result.refusals).toEqual([]);
+  }
+});
+
+test.each(["relative", "~/x"])("Kiro refuses the override %s", (value) => {
+  const result = resolveHostPaths({ home: scratch(), hosts: ["kiro"], env: { KIRO_HOME: value } });
+  expect(result.paths.kiro).toBeUndefined();
+  expect(result.refusals[0]).toMatchObject({ code: "relative-override", variable: "KIRO_HOME" });
 });
 
 test("Kimi MCP files and skill roots use the same literal absolute override", () => {

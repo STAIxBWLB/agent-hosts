@@ -21,6 +21,7 @@ bun add --exact @staix/agent-hosts@0.6.1
 | `opencode` | user `~/.config/opencode/opencode.json` | JSON `mcp` | `1.18.35`, `1.19.5` |
 | `gemini` | user `~/.gemini/settings.json` | JSON `mcpServers` | `0.61.0`, `0.67.0` |
 | `copilot` | user `~/.copilot/mcp-config.json` | JSON `mcpServers` | `1.0.107` |
+| `kiro` | user `~/.kiro/settings/mcp.json` | JSON `mcpServers` | `3.7.1` |
 | `agy` | project `.agents/mcp_config.json` | JSON `mcpServers` | `1.5.18` |
 
 `HOSTS` records the file scopes, environment overrides, format, entry fields, and verified versions. `HostDefinition.entry` lists the minimum fields read by the host. Extra fields, including `env`, pass through. `CLAUDE_CONFIG_DIR` moves the Claude file into that directory as `.claude.json`. `QWEN_HOME` expands `~` against the injected home. A set but empty `JCODE_HOME` is refused. OpenCode and Gemini honor absolute `XDG_CONFIG_HOME` and `GEMINI_CLI_HOME` respectively, with an empty value treated as unset. Version evidence is available in [PR #5](https://github.com/STAIxBWLB/agent-hosts/pull/5), the [six-host verification receipt](docs/verification/2026-11-28-host-versions.md), and the [Antigravity 1.5.18 receipt](docs/verification/2026-11-27-agy-1.5.18.md).
@@ -28,6 +29,8 @@ bun add --exact @staix/agent-hosts@0.6.1
 Kimi uses `$KIMI_CODE_HOME/mcp.json` for a literal absolute override. An empty or unset value uses `~/.kimi-code/mcp.json`. Values with leading spaces, space-only values, and other relative paths are refused with `relative-override`. See the [Kimi Code 2.8.1 verification receipt](docs/verification/2026-12-01-kimi-2.8.1.md).
 
 Copilot uses an absolute `COPILOT_HOME` and falls back to `~/.copilot` when it is empty or unset. The resolver refuses relative values to avoid routing a write through the current working directory. See the [Copilot 1.0.107 verification receipt](docs/verification/2026-11-29-copilot-1.0.107.md).
+
+Kiro uses an absolute `KIRO_HOME` after trimming whitespace. An unset, empty, or whitespace-only value uses `~/.kiro`. The resolver refuses relative and tilde-prefixed values with `relative-override`. See the [Kiro CLI 3.7.1 verification receipt](docs/verification/2026-12-05-kiro-3.7.1.md).
 
 Version 0.2.0 adds Antigravity support for the direct workspace file. On the verified version, `agy mcp list` listed the user-scope control and omitted both project files. Pass `scopes: ["project"]` and `workspaceRoot` to resolve the project file.
 

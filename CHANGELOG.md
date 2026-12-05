@@ -2,6 +2,12 @@
 
 During 0.x, a breaking API change, receipt format change, or host path change is a minor release. A new host or scope widens a closed union and also requires a minor with a changelog note. Other changes are patches. Version 1.0.0 follows the vault-mem, agent-research, and agent-mem migrations. A host definition change also requires an exact pin update in each consumer.
 
+## Unreleased
+
+### Minor changes
+
+- `HostId` gains `kiro` for the user-scoped Kiro CLI configuration verified on 3.7.1.
+
 ## 0.6.1
 
 ### Patch changes
