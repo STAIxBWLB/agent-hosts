@@ -2,6 +2,12 @@
 
 During 0.x, a breaking API change, receipt format change, or host path change is a minor release. A new host or scope widens a closed union and also requires a minor with a changelog note. Other changes are patches. Version 1.0.0 follows the vault-mem, agent-research, and agent-mem migrations. A host definition change also requires an exact pin update in each consumer.
 
+## Unreleased
+
+### Patch changes
+
+- Skill links stay owned after their volume gets a new device number, for example after a restart. Plan and undo refused untouched links with `managed-entry-changed`, and `classifySkillTarget` reported them as `foreign-symlink`. A replaced link is still refused, and the receipt format is unchanged.
+
 ## 0.7.0
 
 ### Minor changes

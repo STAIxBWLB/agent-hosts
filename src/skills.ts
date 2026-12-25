@@ -79,9 +79,10 @@ function plainAbsolute(path: unknown): path is string {
     && isAbsolute(path) && resolve(path) === path;
 }
 
+/** Leaves out `device`: a volume can get a new number at the next mount. */
 function sameLink(a: LinkIdentity | undefined | null, b: LinkIdentity | undefined | null): boolean {
   return !!a && !!b && a.targetPath === b.targetPath && a.link === b.link
-    && a.device === b.device && a.inode === b.inode && a.birth === b.birth;
+    && a.inode === b.inode && a.birth === b.birth;
 }
 
 function identify(targetPath: string, named: Stats): LinkIdentity {
