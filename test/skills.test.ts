@@ -171,6 +171,80 @@ test("refuses foreign links, names reserved by the host, and sibling-tool direct
   }
 });
 
+// Another number for the same volume, as after a remount.
+function renumber(...links: { device: string }[]): void {
+  for (const link of links) link.device = `${link.device}1`;
+}
+
+function editReceipt(receipt: string, change: (value: any) => void): void {
+  const value = JSON.parse(readFileSync(receipt, "utf8"));
+  change(value);
+  writeFileSync(receipt, JSON.stringify(value));
+}
+
+function otherSource(): PlanSkillEntryOptions {
+  const other = { ...options, sourcePath: join(scratch, "other-source") };
+  mkdirSync(other.sourcePath);
+  return other;
+}
+
+test("a new device number for the volume keeps the link owned", () => {
+  const { receipt, targetPath } = applySkillEntry(planSkillEntry(options));
+  editReceipt(receipt, (value) => renumber(value.installed));
+  const recorded = readFileSync(receipt);
+  expect(applySkillEntry(planSkillEntry(options)).change).toBe("unchanged");
+  expect(readFileSync(receipt)).toEqual(recorded);
+  expect(classifySkillTarget({ targetPath, host: options.host, receiptDir: options.receiptDir }))
+    .toMatchObject({ kind: "owned-symlink" });
+  const replacement = otherSource();
+  expect(applySkillEntry(planSkillEntry(replacement)).change).toBe("replace");
+  expect(readlinkSync(targetPath)).toBe(relative(options.root, replacement.sourcePath));
+  editReceipt(receipt, (value) => renumber(value.installed));
+  expect(undoSkillEntry(replacement).change).toBe("removed");
+  expect(existsSync(receipt)).toBe(false);
+  expect(readdirSync(options.root)).toEqual([]);
+});
+
+test("a replaced link with the same text is refused under a new device number", () => {
+  const { receipt, targetPath } = applySkillEntry(planSkillEntry(options));
+  editReceipt(receipt, (value) => renumber(value.installed));
+  const destination = readlinkSync(targetPath);
+  // Keep the old link so its inode cannot be reused.
+  renameSync(targetPath, join(scratch, "old-link"));
+  symlinkSync(destination, targetPath);
+  expect(planSkillEntry(options)).toMatchObject({ change: "refused", code: "managed-entry-changed" });
+  expect(() => undoSkillEntry(options)).toThrow("outside this receipt's ownership");
+  expect(readlinkSync(targetPath)).toBe(destination);
+});
+
+test.each([true, false])("an interrupted replacement recovers under a new device number (renamed: %p)", (renamed) => {
+  const original = applySkillEntry(planSkillEntry(options));
+  const { installed: previous } = JSON.parse(readFileSync(original.receipt, "utf8"));
+  const kept = join(scratch, "kept");
+  renameSync(original.targetPath, kept);
+  const replacement = otherSource();
+  applySkillEntry(planSkillEntry(replacement));
+  const temporaryPath = join(options.root, ".agent-hosts-skill-00000000-0000-0000-0000-000000000000.tmp");
+  if (!renamed) {
+    renameSync(original.targetPath, temporaryPath);
+    renameSync(kept, original.targetPath);
+  }
+  editReceipt(original.receipt, (value) => {
+    value.pending = { previous, temporary: { ...value.installed, targetPath: temporaryPath } };
+    renumber(value.installed, value.pending.previous, value.pending.temporary);
+  });
+  expect(applySkillEntry(planSkillEntry(replacement)).change).toBe("replace");
+  expect(readlinkSync(original.targetPath)).toBe(relative(options.root, replacement.sourcePath));
+  expect(readdirSync(options.root)).toEqual([options.name]);
+  expect(planSkillEntry(replacement).change).toBe("unchanged");
+});
+
+test.each([undefined, "", "x"])("a receipt with device %p is refused", (device) => {
+  const { receipt } = applySkillEntry(planSkillEntry(options));
+  editReceipt(receipt, (value) => { value.installed.device = device; });
+  expect(planSkillEntry(options)).toMatchObject({ change: "refused", code: "invalid-receipt" });
+});
+
 test("a stale preview refuses external edits and undo preserves replaced links", () => {
   const plan = planSkillEntry(options);
   mkdirSync(options.root);
